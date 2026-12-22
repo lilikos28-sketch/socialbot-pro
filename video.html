@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crear video · SocialBot Pro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+body{font:16px/1.45 Barlow,system-ui,sans-serif;background:#f3f3f6;color:#17162b}
+header{background:#2c2a6b;color:#fff;padding:16px 20px}header h1{font:800 26px/1.1 "Barlow Condensed",sans-serif}header a{color:#fff}
+main{max-width:1000px;margin:auto;padding:18px 16px 60px;display:grid;gap:18px;grid-template-columns:1fr}
+@media(min-width:820px){main{grid-template-columns:1fr 340px}.ver{position:sticky;top:16px;align-self:start}}
+.caja{background:#fff;border:1px solid #dcdbe6;border-radius:12px;padding:16px}
+label{display:block;font-weight:700;font-size:15px;margin:14px 0 5px}label:first-child{margin-top:0}
+input,textarea,select{width:100%;font:inherit;padding:11px;border:1px solid #9a98ad;border-radius:8px;background:#fff;color:inherit}
+input[type=color]{padding:3px;height:46px}
+button,.bot{font:700 16px/1.2 Barlow,sans-serif;min-height:48px;padding:12px 16px;border-radius:8px;border:1px solid #4f46e5;background:#fff;color:#3b33c4;cursor:pointer;display:block;width:100%;text-align:center;text-decoration:none}
+.p{background:#4f46e5;color:#fff}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #17162b;outline-offset:2px}
+.fila{display:grid;grid-template-columns:1fr auto;gap:8px}.dos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+details{margin-top:16px;border:1px solid #dcdbe6;border-radius:8px;padding:12px}summary{font-weight:700;cursor:pointer}
+canvas,video{display:block;width:100%;aspect-ratio:9/16;border-radius:10px;background:#ddd}
+.nota{font-size:14px;color:#5a5870;margin-top:8px}#msg{margin-top:12px;font-weight:600}
+progress{width:100%;height:12px;margin-top:10px;accent-color:#4f46e5}.ver .bot,.ver button{margin-top:10px}
+</style></head><body>
+<header><h1>Crear video</h1><a href="https://socialbot-imagenes.lili-kos28.workers.dev/">Volver al generador de imágenes</a></header>
+<main>
+<section class="caja">
+  <label for="link">Link del producto</label>
+  <div class="fila"><input id="link" type="url" placeholder="https://..."><button id="traer" style="width:auto">Traer datos</button></div>
+  <label for="foto">O subí la foto del producto</label><input id="foto" type="file" accept="image/*">
+  <label for="nombre">Producto</label><input id="nombre" maxlength="60">
+  <label for="precio">Precio</label><input id="precio" maxlength="20" placeholder="$">
+  <label for="carac">Características (una por línea, hasta 4)</label><textarea id="carac" rows="4"></textarea>
+  <label for="tema">Idea del video</label><select id="tema"><option value="navidad">Regalo de Navidad</option><option value="reyes">Regalo de Reyes</option><option value="regalo">Regalo</option><option value="oferta">Oferta</option></select>
+  <label for="gancho">Frase del comienzo (cada línea va aparte)</label><textarea id="gancho" rows="3"></textarea>
+  <label for="musica">Música</label><select id="musica"><option value="alegre">Alegre</option><option value="tranqui">Tranquila</option><option value="propia">Subir mi música</option></select>
+  <div id="cajaMus" hidden><label for="mus">Archivo de música</label><input id="mus" type="file" accept="audio/*"><p class="nota">Usá una canción que tengas permiso para publicar.</p></div>
+  <details><summary>Datos de la marca</summary>
+    <label for="logo">Logo</label><input id="logo" type="file" accept="image/*">
+    <label for="web">Web</label><input id="web" value="ofertasonline.com.ar">
+    <label for="wsp">WhatsApp</label><input id="wsp" value="3765 101958">
+    <label for="pie">Dato final</label><input id="pie" value="Efectivo o tarjeta en 1 pago">
+    <div class="dos"><div><label for="c1" style="margin-top:14px">Color principal</label><input id="c1" type="color" value="#cc0000"></div><div><label for="c2" style="margin-top:14px">Color de acento</label><input id="c2" type="color" value="#ffe600"></div></div>
+  </details>
+</section>
+<section class="ver caja">
+  <canvas id="cv" width="1080" height="1920" role="img" aria-label="Vista previa del video"></canvas>
+  <video id="vid" controls playsinline hidden></video>
+  <button id="crear" class="p">Crear video</button>
+  <progress id="prog" max="1" value="0" hidden></progress>
+  <p id="msg" role="status">Pegá el link del producto para empezar.</p>
+  <a id="bajar" class="bot p" hidden>Descargar video</a><a id="portada" class="bot" hidden>Descargar portada</a>
+  <p class="nota">Reel de 1080 × 1920, 12 segundos, con música y sin voz.</p>
+</section>
+</main>
+<script src="lib/mp4-muxer.js"></script>
+<script>
+const $=i=>document.getElementById(i),W=1080,H=1920,FPS=30,DUR=12.5,BAR=DUR/6,GEN='https://socialbot-imagenes.lili-kos28.workers.dev';
+const cv=$('cv'),X=cv.getContext('2d');let prod=null,logo=null,ocupado=false,urls=[];
+const GANCHOS={navidad:'Este regalo\nno termina\nen un cajón',reyes:'Los Reyes\neste año\nvinieron bien',regalo:'El regalo\nque sí\nva a usar',oferta:'Mirá\nlo que hay\nen esta caja'};
+const decir=t=>$('msg').textContent=t,cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),P=(t,a,d)=>cl((t-a)/d);
+const sal=p=>1-Math.pow(1-p,3),reb=p=>p<=0?0:p>=1?1:1+2.2*Math.pow(p-1,3)+1.2*Math.pow(p-1,2);
+const osc=(h,k)=>'#'+[1,3,5].map(i=>Math.round(parseInt(h.substr(i,2),16)*k).toString(16).padStart(2,'0')).join('');
+const lum=h=>[1,3,5].reduce((s,i,n)=>s+parseInt(h.substr(i,2),16)*[.299,.587,.114][n],0),sobre=h=>lum(h)>150?'#1b1412':'#ffffff';
+const F=(n,p=800)=>`${p} ${n}px "Barlow Condensed","Arial Narrow",sans-serif`;
+function txt(s,x,y,n,max,col,p){X.font=F(n,p);const w=X.measureText(s).width;if(w>max)X.font=F(n*max/w,p);X.fillStyle=col;X.textAlign='center';X.textBaseline='middle';X.fillText(s,x,y)}
+function rr(x,y,w,h,r,c){X.beginPath();X.roundRect(x,y,w,h,r);X.fillStyle=c;X.fill()}
+const lineas=(id,n)=>$(id).value.split('\n').map(s=>s.trim()).filter(Boolean).slice(0,n);
+
+// Saca el fondo blanco de la foto (solo el que toca los bordes) y recorta lo que sobra.
+async function recortar(b){
+  const i=await createImageBitmap(b),k=Math.min(1,1400/Math.max(i.width,i.height)),w=Math.round(i.width*k),h=Math.round(i.height*k);
+  const c=new OffscreenCanvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0,w,h);
+  const im=x.getImageData(0,0,w,h),d=im.data,m=new Uint8Array(w*h),q=[],cl0=p=>{const o=p*4;return d[o+3]<10||(Math.min(d[o],d[o+1],d[o+2])>238&&Math.max(d[o],d[o+1],d[o+2])-Math.min(d[o],d[o+1],d[o+2])<14)};
+  const va=p=>{if(!m[p]&&cl0(p)){m[p]=1;q.push(p)}};
+  for(let a=0;a<w;a++){va(a);va((h-1)*w+a)}for(let a=0;a<h;a++){va(a*w);va(a*w+w-1)}
+  while(q.length){const p=q.pop(),a=p%w;if(a)va(p-1);if(a<w-1)va(p+1);if(p>=w)va(p-w);if(p<w*(h-1))va(p+w)}
+  let x0=w,x1=0,y0=h,y1=0;
+  for(let y=0;y<h;y++)for(let a=0;a<w;a++){const p=y*w+a,o=p*4;if(m[p]){d[o+3]=0;continue}
+    if(d[o+3]>10){x0=Math.min(x0,a);x1=Math.max(x1,a);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+    if((a&&m[p-1])||(a<w-1&&m[p+1])||(y&&m[p-w])||(y<h-1&&m[p+w])){const l=Math.min(d[o],d[o+1],d[o+2])/255,al=cl((1-l)*2.2,.12,1);for(let n=0;n<3;n++)d[o+n]=cl((d[o+n]-255*(1-al))/al,0,255);d[o+3]*=al}}
+  if(x1<=x0||y1<=y0)return i;
+  x.putImageData(im,0,0);return createImageBitmap(c,x0,y0,x1-x0+1,y1-y0+1);
+}
+function papel(t,a,b){
+  X.fillStyle=a;X.fillRect(0,0,W,H);X.fillStyle=b;const s=180,dy=(t*22)%(s*2);
+  for(let f=-2;f<13;f++)for(let c=-1;c<8;c++){const x=c*s+(f&1?s/2:0),y=f*s+dy;X.save();X.translate(x,y);X.rotate(Math.PI/4);X.beginPath();X.roundRect(-20,-20,40,40,6);X.fill();X.restore()}
+}
+function producto(cx,cy,mw,mh,k,rot=0){if(!prod)return;const e=Math.min(mw/prod.width,mh/prod.height)*k,w=prod.width*e,h=prod.height*e;
+  X.save();X.translate(cx,cy);X.fillStyle='rgba(40,10,0,.16)';X.beginPath();X.ellipse(0,h/2+10,w*.44,16*k+4,0,0,7);X.fill();X.rotate(rot);X.imageSmoothingQuality='high';X.drawImage(prod,-w/2,-h/2,w,h);X.restore()}
+function cajaAtras(cy,c1){rr(290,cy-20,500,60,8,osc(c1,.35))}
+function cajaFrente(cy,c1,c2){rr(290,cy,500,350,14,'#fffaf0');rr(496,cy,88,350,0,c2)}
+function tapa(cy,c1,c2,p){X.save();X.translate(540-p*560,cy-40-p*620);X.rotate(-p*1.5);rr(-280,-42,560,96,14,'#fff');rr(-44,-42,88,96,0,c2);
+  X.strokeStyle=c2;X.lineWidth=30;X.lineJoin='round';for(const s of[-1,1]){X.beginPath();X.moveTo(0,-48);X.bezierCurveTo(s*60,-190,s*210,-160,s*130,-70);X.quadraticCurveTo(s*90,-44,0,-48);X.stroke()}X.restore()}
+const A=BAR,C=BAR*3,D=BAR*4;
+function cuadro(t){
+  const c1=$('c1').value,c2=$('c2').value,cl1=sobre(c1);papel(t,c1,osc(c1,.9));
+  // Círculo claro donde se luce el producto
+  const cir=reb(P(t,A,.7)),fin=sal(P(t,D,.55));
+  if(cir>0){X.fillStyle='#fff8ea';X.beginPath();X.arc(540,900-fin*300,Math.max(0,430*cir*(1-fin*.36)),0,7);X.fill()}
+  // 1. Caja de regalo con la frase
+  const ca=sal(P(t,A+.6,.5)),by=1130+ca*1000,mov=t>A-.75&&t<A?Math.sin(t*48)*.02*P(t,A-.75,.6):0;
+  const sube=reb(P(t,A+.05,.95)),flota=Math.sin(t*2.1)*10;
+  if(ca<1)cajaAtras(by,c1);
+  if(t>=A&&fin<1||fin>=1){const yy=1200-sube*300+flota-fin*300;producto(540,yy,800,660,(.35+.65*sube)*(1+.05*P(t,A,C-A))*(1-fin*.36),(1-sube)*-.12+Math.sin(t*1.1)*.012)}
+  if(ca<1){X.save();X.translate(540,by+350);X.rotate(mov);X.translate(-540,-by-350);cajaFrente(by,c1,c2);if(t<A+.8)tapa(by,c1,c2,sal(P(t,A,.8)));X.restore()}
+  const g=lineas('gancho',3),se=sal(P(t,A-.05,.3));
+  g.forEach((s,i)=>{const p=1,e=t<.4?1+(1-reb(P(t,-.1+i*.08,.4)))*.04:1;X.save();X.globalAlpha=(1-se)*p;X.translate(540,390+i*165-se*120);X.scale(e,e);txt(s,0,0,190,860,i===g.length-1?c2:cl1);X.restore()});
+  // 2. Nombre y características
+  const nom=sal(P(t,A+.35,.4))*(1-P(t,D,.12));
+  if(nom>0){X.save();X.globalAlpha=nom;txt($('nombre').value,540,360-(1-nom)*40,118,860,cl1);X.restore()}
+  const cs=lineas('carac',4),sc=sal(P(t,C-.2,.25));
+  cs.forEach((s,i)=>{const p=reb(P(t,A+.9+i*BAR/4,.4));if(p<=0||sc>=1)return;const col=i%2,y=1330+(i>>1)*120,x=cs.length%2&&i===cs.length-1?540:col?755:325;X.save();X.globalAlpha=(1-sc)*cl(p*2);X.translate(x,y);X.scale(p,p);rr(-205,-50,410,100,14,'#fff8ea');txt(s,0,3,54,370,'#1b1412',700);X.restore()});
+  // 3. Precio
+  const pr=reb(P(t,C,.4)),pre=$('precio').value.trim();
+  if(pr>0&&pre&&fin<1){X.save();X.globalAlpha=1-P(t,D,.15);X.translate(540,1390);X.scale(pr,pr);X.rotate(-.025);rr(-390,-115,780,230,20,c2);txt(pre,0,8,215,700,sobre(c2));X.restore()}
+  // 4. Cierre
+  if(fin>0){X.save();X.globalAlpha=fin;X.translate(0,(1-fin)*160);
+    if(logo){const k=Math.min(330/logo.width,130/logo.height);X.drawImage(logo,540-logo.width*k/2,322-logo.height*k/2-60,logo.width*k,logo.height*k)}
+    txt($('nombre').value,540,935,88,820,cl1);if(pre)txt(pre,540,1050,140,700,c2);
+    rr(110,1150,860,320,22,'#fff8ea');txt('Lo encontrás en',540,1200,50,760,'#1b1412',700);txt($('web').value,540,1275,104,780,lum(c1)>150?'#1b1412':c1);txt('WhatsApp '+$('wsp').value,540,1366,70,780,'#1b1412',700);txt($('pie').value,540,1433,46,780,'#1b1412',700);X.restore()}
+}
+const PORT=C+1.2,ver=()=>{if(!ocupado&&$('vid').hidden)cuadro(PORT)};
+
+// Música propia, hecha acá: sin derechos de terceros y sin efectos de sonido.
+async function musica(){
+  const SR=48000,o=new OfflineAudioContext(2,Math.ceil(DUR*SR),SR),out=o.createGain();out.connect(o.destination);
+  out.gain.setValueAtTime(.8,0);out.gain.setValueAtTime(.8,DUR-1.1);out.gain.linearRampToValueAtTime(0,DUR-.02);
+  if($('musica').value==='propia'){const f=$('mus').files[0];if(!f)throw new Error('Elegí tu archivo de música o usá una de las otras.');let b;try{b=await o.decodeAudioData(await f.arrayBuffer())}catch{throw new Error('No pude leer esa música. Probá con un MP3.')}const s=o.createBufferSource();s.buffer=b;s.loop=true;s.connect(out);s.start(0);return o.startRendering()}
+  const al=$('musica').value==='alegre',B=BAR/4,com=o.createDynamicsCompressor();com.threshold.value=-16;com.ratio.value=3;com.connect(out);
+  const hz=m=>440*Math.pow(2,(m-69)/12),nota=(m,t,d,v,tp,fc,pan=0)=>{const s=o.createOscillator(),g=o.createGain(),l=o.createBiquadFilter(),p=o.createStereoPanner();s.type=tp;s.frequency.value=hz(m);l.type='lowpass';l.frequency.setValueAtTime(fc,t);l.frequency.exponentialRampToValueAtTime(Math.max(200,fc*.3),t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.008);g.gain.exponentialRampToValueAtTime(.0008,t+d);p.pan.value=pan;s.connect(l).connect(g).connect(p).connect(com);s.start(t);s.stop(t+d+.02)};
+  const r=o.createBuffer(1,SR,SR),rd=r.getChannelData(0);let sem=7;for(let i=0;i<SR;i++){sem=(sem*16807)%2147483647;rd[i]=sem/1073741823-1}
+  const ruido=(t,d,v,f)=>{const s=o.createBufferSource(),g=o.createGain(),h=o.createBiquadFilter();s.buffer=r;h.type='highpass';h.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0005,t+d);s.connect(h).connect(g).connect(com);s.start(t,0,d+.02)};
+  const bombo=t=>{const s=o.createOscillator(),g=o.createGain();s.frequency.setValueAtTime(130,t);s.frequency.exponentialRampToValueAtTime(46,t+.11);g.gain.setValueAtTime(.75,t);g.gain.exponentialRampToValueAtTime(.001,t+.26);s.connect(g).connect(com);s.start(t);s.stop(t+.3)};
+  const AC=[[57,60,64],[53,57,60],[60,64,67],[55,59,62],[53,57,60],[60,64,67]],ME=[[76,0,72,76,0,79,76,0],[77,0,72,77,0,81,77,0],[79,0,76,79,0,84,79,76],[74,0,79,74,0,83,79,0],[77,0,81,84,0,81,77,0],[84,0,79,76,0,79,84,0]];
+  AC.forEach((a,b)=>{const t0=b*BAR;a.forEach((m,i)=>nota(m,t0,BAR*1.05,.07,'sawtooth',900,(i-1)*.5));
+    for(let q=0;q<8;q++){const t=t0+q*B/2;
+      if(al&&b>0){if(q%2)a.forEach((m,i)=>nota(m+12,t,.2,.075,'square',2400,(i-1)*.4));if(!(q%2))bombo(t);ruido(t+(q%2?0:B/4),.045,.07,8000);if(q===2||q===6)ruido(t,.15,.2,1600)}
+      if(!al&&b>0){if(q===0||q===5)bombo(t);if(q===4)ruido(t,.12,.09,2200)}
+      if(b>0)nota(a[0]-24,t,al?.2:.42,al?(q%2?.2:.26):(q%4?0.0009:.28),'triangle',900);
+      const n=ME[b][q];if(n&&(al||q%2===0))nota(n,t,al?.32:.7,.13,'triangle',4200,q%2?.25:-.25)}});
+  return o.startRendering();
+}
+async function crear(){
+  if(!prod)return decir('Primero traé el producto o subí su foto.');
+  if(!$('nombre').value.trim())return decir('Escribí el nombre del producto.');
+  if(!window.VideoEncoder||!window.AudioEncoder)return decir('Este navegador no puede crear videos. Abrilo en Chrome actualizado, en la computadora.');
+  ocupado=true;$('crear').disabled=true;$('vid').pause();$('vid').hidden=true;cv.hidden=false;$('bajar').hidden=$('portada').hidden=true;$('prog').hidden=false;$('prog').value=0;urls.forEach(URL.revokeObjectURL);urls=[];
+  const campos=[...document.querySelectorAll('main input,main textarea,main select')];campos.forEach(e=>e.disabled=true);
+  let ve,ae;
+  try{
+    decir('Preparando la música…');const au=await musica();
+    const vc={codec:'avc1.640028',width:W,height:H,bitrate:8e6,framerate:FPS},aac={codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:160000};
+    if(!(await VideoEncoder.isConfigSupported(vc)).supported)throw new Error('Este navegador no puede crear MP4. Probá en Chrome, en la computadora.');
+    const esAac=(await AudioEncoder.isConfigSupported(aac)).supported;let falla=null;const ko=e=>falla=e;
+    const mx=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:W,height:H,frameRate:FPS},audio:{codec:esAac?'aac':'opus',sampleRate:48000,numberOfChannels:2},fastStart:'in-memory',firstTimestampBehavior:'offset'});
+    ve=new VideoEncoder({output:(c,m)=>mx.addVideoChunk(c,m),error:ko});ve.configure(vc);
+    ae=new AudioEncoder({output:(c,m)=>mx.addAudioChunk(c,m),error:ko});ae.configure(esAac?aac:{...aac,codec:'opus'});
+    const L=au.getChannelData(0),R=au.getChannelData(au.numberOfChannels>1?1:0);
+    for(let i=0;i<L.length;i+=4800){const n=Math.min(4800,L.length-i),b=new Float32Array(n*2);b.set(L.subarray(i,i+n));b.set(R.subarray(i,i+n),n);const a=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:i/48000*1e6,data:b});ae.encode(a);a.close()}
+    const N=Math.round(DUR*FPS);
+    for(let i=0;i<N;i++){if(falla)throw falla;cuadro(i/FPS);const f=new VideoFrame(cv,{timestamp:i*1e6/FPS,duration:1e6/FPS});ve.encode(f,{keyFrame:i%60===0});f.close();
+      while(ve.encodeQueueSize>6&&!falla)await new Promise(r=>setTimeout(r,4));
+      if(i%8===0){$('prog').value=i/N;decir(`Creando el video… ${Math.round(i/N*100)} %`);await new Promise(r=>setTimeout(r,0))}}
+    await ve.flush();await ae.flush();if(falla)throw falla;mx.finalize();
+    const nom=$('nombre').value.trim().toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'producto',u=URL.createObjectURL(new Blob([mx.target.buffer],{type:'video/mp4'}));
+    cuadro(PORT);const pu=URL.createObjectURL(await new Promise(r=>cv.toBlob(r,'image/jpeg',.93)));urls=[u,pu];
+    $('vid').src=u;$('vid').hidden=false;cv.hidden=true;Object.assign($('bajar'),{href:u,download:`reel-${nom}.mp4`,hidden:false});Object.assign($('portada'),{href:pu,download:`portada-${nom}.jpg`,hidden:false});
+    decir(esAac?'Listo. Miralo antes de publicarlo.':'Listo, pero el audio de este navegador puede fallar en Instagram. Mejor crealo en Chrome, en la computadora.');
+  }catch(e){decir('No se pudo crear el video: '+(e.message||e))}
+  finally{for(const e of[ve,ae])if(e&&e.state!=='closed')e.close();campos.forEach(e=>e.disabled=false);$('prog').hidden=true;$('crear').disabled=false;ocupado=false;ver()}
+}
+const editar=()=>{if(!ocupado){$('vid').pause();$('vid').hidden=true;cv.hidden=false;$('bajar').hidden=$('portada').hidden=true;ver()}};
+function caracteristicas(s,nombre){
+  const fuera=new Set(nombre.toLowerCase().split(/\s+/));
+  return s.split(/[.;|]\s+|,\s+/).map((p,i)=>{p=p.replace(/[.\s]+$/,'').replace(/\s{2,}/g,' ').trim();if(!i)p=p.split(' ').filter(w=>!fuera.has(w.toLowerCase())).join(' ');return p.charAt(0).toUpperCase()+p.slice(1)}).filter(p=>p.length>2&&p.length<34).slice(0,4).join('\n');
+}
+async function traer(){
+  const l=$('link').value.trim();if(!l)return decir('Pegá el link del producto.');
+  $('traer').disabled=true;decir('Trayendo el producto…');
+  try{const r=await fetch(GEN+'/producto-link?url='+encodeURIComponent(l)),d=await r.json();if(!r.ok||!d.nombre)throw 0;
+    $('nombre').value=d.nombre;$('precio').value=d.precio||'';$('carac').value=caracteristicas(d.specs||d.descripcion||'',d.nombre);prod=null;
+    if(d.foto){const f=await fetch('/api/img?u='+encodeURIComponent(d.foto));if(f.ok)prod=await recortar(await f.blob())}
+    decir(prod?'Listo. Revisá los datos y tocá “Crear video”.':'Traje los datos, pero no la foto. Subila acá abajo.');
+  }catch{decir('No pude leer ese link. Completá los datos y subí la foto.')}
+  $('traer').disabled=false;editar();
+}
+$('traer').onclick=traer;$('crear').onclick=crear;
+$('foto').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{prod=await recortar(f);decir('Foto lista.')}catch{decir('No pude abrir esa foto. Probá con JPG o PNG.')}editar()};
+$('logo').onchange=async e=>{const f=e.target.files[0];if(f)try{logo=await createImageBitmap(f)}catch{decir('No pude abrir ese logo.')}editar()};
+$('tema').onchange=()=>{$('gancho').value=GANCHOS[$('tema').value];editar()};
+$('musica').onchange=()=>{$('cajaMus').hidden=$('musica').value!=='propia'};
+for(const i of['nombre','precio','carac','gancho','web','wsp','pie','c1','c2'])$(i).oninput=editar;
+(async()=>{
+  const h=new Date(),md=(h.getMonth()+1)*100+h.getDate();$('tema').value=md>=1201&&md<=1225?'navidad':md>1225||md<=106?'reyes':'oferta';$('gancho').value=GANCHOS[$('tema').value];
+  await Promise.all([F(100),F(60,700)].map(f=>document.fonts.load(f))).catch(()=>{});
+  try{const r=await fetch('/api/img?u='+encodeURIComponent(GEN+'/logo.png'));if(r.ok)logo=await createImageBitmap(await r.blob())}catch{}
+  ver();const p=new URLSearchParams(location.search).get('producto');if(p){$('link').value=p;traer()}
+})();
+</script></body></html>
