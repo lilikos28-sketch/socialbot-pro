@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es-AR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Para publicar en redes · OfertasOnline</title>
+<style>
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f5f3ef;color:#1d1a18}
+header{background:#c00;color:#fff;padding:16px}header div,main{max-width:560px;margin:auto}
+h1{font-size:21px}h2{font-size:18px;margin:24px 0 10px}header p{font-size:14px;margin-top:2px}
+main{padding:16px 16px 60px}
+.caja{background:#fff;border:1px solid #ddd6cc;border-radius:12px;padding:14px;margin-bottom:14px}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}
+input,textarea{width:100%;font:inherit;padding:11px;border:1px solid #a79f94;border-radius:8px;background:#fff;color:inherit}
+textarea{resize:vertical}
+button{font:600 16px/1.2 inherit;font-family:inherit;min-height:46px;padding:10px 16px;border-radius:8px;border:1px solid #a79f94;background:#fff;color:#1d1a18;cursor:pointer}
+button.si{background:#c00;border-color:#c00;color:#fff}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #1d1a18;outline-offset:2px}
+.fila{display:flex;gap:10px;margin-top:14px}.fila .si{flex:1}
+.foto{display:block;width:100%;max-width:280px;margin:10px auto;border-radius:8px;aspect-ratio:4/5;object-fit:cover;background:#eee}
+.modo{background:#ffe600;border-color:#d6bf00}.real{background:#fff;border:2px solid #c00}
+.det{font-size:14px;color:#5c554d;margin-top:8px;overflow-wrap:anywhere}
+.hist p{padding:8px 0;border-top:1px solid #eee7dd;font-size:15px}.hist p:first-child{border:0}
+#msg{position:sticky;top:8px;z-index:2;background:#1d1a18;color:#fff}
+</style></head><body>
+<header><div><h1>Para publicar en redes</h1><p>OfertasOnline: página de Facebook e Instagram</p></div></header>
+<main>
+<div id="msg" class="caja" role="status" hidden></div>
+<form id="login" class="caja" hidden>
+  <strong>Entrá con tu cuenta</strong>
+  <label for="mail">Mail</label><input id="mail" type="email" autocomplete="username" required>
+  <label for="clave">Clave</label><input id="clave" type="password" autocomplete="current-password" required>
+  <div class="fila"><button class="si">Entrar</button></div>
+</form>
+<div id="panel" hidden>
+  <div id="modo" class="caja modo">Revisando la conexión…</div>
+  <h2 id="tPend">Esperan tu OK</h2><div id="pend"></div>
+  <h2>Agregar una publicación</h2>
+  <form id="nueva" class="caja">
+    <label for="titulo" style="margin-top:0">Producto</label><input id="titulo" maxlength="80" required placeholder="Ej.: Pava eléctrica Philips">
+    <label for="foto">Imagen (queda en 1080 × 1350, sin recortar)</label><input id="foto" type="file" accept="image/*" required>
+    <img id="prev" class="foto" alt="Así va a salir la imagen" hidden>
+    <label for="fb">Texto para Facebook</label><textarea id="fb" rows="6" required></textarea>
+    <label for="ig">Texto para Instagram</label><textarea id="ig" rows="6" maxlength="2200" required></textarea>
+    <div class="fila"><button class="si">Dejar esperando mi OK</button></div>
+    <p class="det">Esto no publica nada.</p>
+  </form>
+  <h2>Últimas resueltas</h2><div id="hist" class="caja hist"></div>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const URL_SB='https://masizjjfngudxlpwyotj.supabase.co',KEY_SB='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hc2l6ampmbmd1ZHhscHd5b3RqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc5NDgxNzQsImV4cCI6MjA5MzUyNDE3NH0._ZftZI5Or9_svrPfZ0mx5IoNzwoztIXcYOdkMmXaMAY';
+const T='cola_ofertasonline',$=(i)=>document.getElementById(i);
+const sb=supabase.createClient(URL_SB,KEY_SB);
+let real=false,lista=null;
+const el=(t,p={},...h)=>{const e=Object.assign(document.createElement(t),p);e.append(...h);return e};
+const decir=(t)=>{$('msg').textContent=t;$('msg').hidden=!t};
+const texto=(p)=>`${p||'[producto]'}\n\n🛒 Lo encontrás en ofertasonline.com.ar\n📲 WhatsApp: 3765 101958\n💳 Efectivo o tarjeta en 1 pago`;
+let ultimo=texto('');$('fb').value=$('ig').value=ultimo;
+$('titulo').oninput=()=>{const n=texto($('titulo').value.trim());for(const k of['fb','ig'])if($(k).value===ultimo)$(k).value=n;ultimo=n};
+
+async function api(cuerpo){
+  const {data}=await sb.auth.getSession();
+  const r=await fetch('/api/publicar-redes',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+(data.session?data.session.access_token:'')},body:JSON.stringify(cuerpo)});
+  return r.json().catch(()=>({error:'El servidor no respondió bien'}));
+}
+// Imagen completa, centrada sobre blanco, en 4:5 y JPEG (lo que pide Instagram).
+async function preparar(f){
+  const i=await createImageBitmap(f),c=el('canvas',{width:1080,height:1350}),x=c.getContext('2d'),k=Math.min(1080/i.width,1350/i.height);
+  x.fillStyle='#fff';x.fillRect(0,0,1080,1350);x.imageSmoothingQuality='high';
+  x.drawImage(i,(1080-i.width*k)/2,(1350-i.height*k)/2,i.width*k,i.height*k);
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('imagen')),'image/jpeg',.92));
+}
+$('foto').onchange=async()=>{lista=null;$('prev').hidden=true;const f=$('foto').files[0];if(!f)return;
+  try{lista=await preparar(f);$('prev').src=URL.createObjectURL(lista);$('prev').hidden=false}catch{decir('No pude abrir esa imagen. Probá con JPG o PNG.')}};
+$('nueva').onsubmit=async(e)=>{e.preventDefault();if(!lista)return decir('Elegí una imagen que se pueda abrir.');
+  const b=e.submitter;b.disabled=true;
+  try{const n=crypto.randomUUID()+'.jpg',s=sb.storage.from('redes-ofertasonline'),u=await s.upload(n,lista,{contentType:'image/jpeg'});if(u.error)throw u.error;
+    const r=await sb.from(T).insert({titulo:$('titulo').value.trim(),imagen_url:s.getPublicUrl(n).data.publicUrl,texto_fb:$('fb').value,texto_ig:$('ig').value});if(r.error)throw r.error;
+    $('nueva').reset();ultimo=texto('');$('fb').value=$('ig').value=ultimo;lista=null;$('prev').hidden=true;decir('Listo, quedó esperando tu OK.');await cargar();
+  }catch(x){decir('No se pudo guardar: '+x.message)}b.disabled=false};
+
+function tarjeta(x){
+  const vieja=x.estado==='publicando'&&Date.now()-new Date(x.updated_at)>180000,duda=x.estado==='revisar'||vieja;
+  const c=el('div',{className:'caja'},el('strong',{textContent:x.titulo}),el('img',{className:'foto',src:x.imagen_url,alt:'Imagen de '+x.titulo}));
+  if(x.estado==='publicando'&&!vieja){c.append(el('p',{className:'det',textContent:'Publicando… actualizá en un minuto.'}));return c}
+  const campo=(k,n,max)=>{const t=el('textarea',{rows:6,value:x[k],id:k+x.id});if(max)t.maxLength=max;c.append(el('label',{htmlFor:k+x.id,textContent:n}),t);return t};
+  const fb=campo('texto_fb','Texto para Facebook'),ig=campo('texto_ig','Texto para Instagram',2200);
+  fb.disabled=!!x.fb_post_id;ig.disabled=!!x.ig_media_id;
+  const det=duda?'No sé si llegó a salir. Mirá Facebook e Instagram antes de reintentar. '+(x.detalle||''):x.detalle;
+  if(det)c.append(el('p',{className:'det',textContent:det}));
+  if(x.fb_post_id||x.ig_media_id)c.append(el('p',{className:'det',textContent:`Ya salió en ${x.fb_post_id?'Facebook':'Instagram'}; ahí no se repite.`}));
+  const si=el('button',{className:'si',textContent:duda?'Ya miré, no salió':real?'Aprobar y publicar':'Probar sin publicar'}),no=el('button',{textContent:duda?'Ya salió':'Descartar'});
+  const hacer=(f)=>async()=>{si.disabled=no.disabled=true;try{await f()}catch(e){decir('No se pudo completar: '+e.message)}await cargar()};
+  const cambiar=async(o)=>{const r=await sb.from(T).update({...o,updated_at:new Date().toISOString()}).eq('id',x.id).eq('estado',x.estado).select('id');if(r.error)throw r.error;if(!r.data.length)throw new Error('la pieza cambió, revisala de nuevo')};
+  si.onclick=hacer(async()=>{
+    if(duda)return cambiar({estado:'error',detalle:'Lista para reintentar'});
+    await cambiar({texto_fb:fb.value,texto_ig:ig.value});
+    const j=await api({id:x.id});
+    decir(j.prueba?j.detalle:j.ok?'Publicada en Facebook e Instagram ✓':'Atención: '+(j.error||'no se pudo publicar'));
+  });
+  no.onclick=hacer(()=>cambiar(duda?{estado:'publicada',detalle:'Confirmada a mano'}:{estado:'descartada',detalle:null}));
+  c.append(el('div',{className:'fila'},si,no));return c;
+}
+async function cargar(){
+  const r=await sb.from(T).select('*').order('created_at',{ascending:false}).limit(60);
+  if(r.error)return decir('No pude leer la cola: '+r.error.message);
+  const p=r.data.filter(x=>!['publicada','descartada'].includes(x.estado)),h=r.data.filter(x=>['publicada','descartada'].includes(x.estado)).slice(0,8);
+  $('tPend').textContent=`Esperan tu OK (${p.length})`;
+  $('pend').replaceChildren(...(p.length?p.map(tarjeta):[el('div',{className:'caja',textContent:'No hay nada esperando. Agregá una publicación acá abajo.'})]));
+  $('hist').replaceChildren(...(h.length?h.map(x=>el('p',{textContent:`${x.estado==='publicada'?'✅ Publicada':'🚫 Descartada'}: ${x.titulo}`})):[el('p',{textContent:'Todavía no hay.'})]));
+}
+async function entrar(){
+  const {data}=await sb.auth.getSession(),s=!!data.session;$('login').hidden=s;$('panel').hidden=!s;if(!s)return;
+  const e=await api({accion:'estado'});
+  if(!e.ok){$('panel').hidden=true;$('login').hidden=false;await sb.auth.signOut();return decir(e.error||'No pude entrar')}
+  real=!!e.real;$('modo').className='caja '+(real?'real':'modo');
+  $('modo').textContent=(real?'PUBLICACIÓN REAL: al aprobar, sale en tus redes. ':'MODO PRUEBA: no se publica nada real. ')+(e.conectado?`Conectado a ${e.pagina} y @${e.instagram}.`:'Meta sin conectar: '+e.detalle+'.');
+  await cargar();
+}
+$('login').onsubmit=async(e)=>{e.preventDefault();decir('');const r=await sb.auth.signInWithPassword({email:$('mail').value.trim(),password:$('clave').value});$('clave').value='';if(r.error)return decir('No pude entrar: '+r.error.message);entrar()};
+entrar();
+</script></body></html>
