@@ -4,7 +4,8 @@
 //   OO_META_TOKEN      token del usuario del sistema de OfertasOnline
 //   OO_FB_PAGE_ID      número de la página Ofertasonline.com
 //   OO_PUBLICAR_REAL   poner "si" para publicar de verdad. Si falta, todo es PRUEBA.
-//   OO_BUFFER_KEY      clave de Buffer. Si está, se publica por Buffer y no hacen falta las de Meta.
+//   OO_BUFFER_KEY      clave de Buffer (creada el 23/12/2026, vence a lo sumo el 23/12/2027: renovarla antes).
+//                      Si está, se publica por Buffer y no hacen falta las de Meta.
 import { cuentasBuffer, subirImagen, crear, resultado } from '../lib/buffer.js';
 const SUPABASE_URL = 'https://masizjjfngudxlpwyotj.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hc2l6ampmbmd1ZHhscHd5b3RqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc5NDgxNzQsImV4cCI6MjA5MzUyNDE3NH0._ZftZI5Or9_svrPfZ0mx5IoNzwoztIXcYOdkMmXaMAY'; // clave pública
