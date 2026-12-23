@@ -71,13 +71,23 @@ async function preparar(f){
   x.drawImage(i,(1080-i.width*k)/2,(1350-i.height*k)/2,i.width*k,i.height*k);
   return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('imagen')),'image/jpeg',.92));
 }
-$('foto').onchange=async()=>{lista=null;$('prev').hidden=true;const f=$('foto').files[0];if(!f)return;
-  try{lista=await preparar(f);$('prev').src=URL.createObjectURL(lista);$('prev').hidden=false}catch{decir('No pude abrir esa imagen. Probá con JPG o PNG.')}};
+async function usarFoto(f){lista=null;$('prev').hidden=true;if(!f)return false;
+  try{lista=await preparar(f);$('prev').src=URL.createObjectURL(lista);$('prev').hidden=false;return true}catch{decir('No pude abrir esa imagen. Probá con JPG o PNG.');return false}}
+$('foto').onchange=()=>usarFoto($('foto').files[0]);
+// El armador abre esta página y le pasa la imagen: {tipo:'imagen',imagen:Blob,titulo}. No publica: solo completa el formulario.
+const ARMADOR='https://socialbot-imagenes.lili-kos28.workers.dev';
+addEventListener('message',async(e)=>{
+  if(e.origin!==ARMADOR||!e.data||e.data.tipo!=='imagen'||!(e.data.imagen instanceof Blob))return;
+  if(!await usarFoto(e.data.imagen))return;
+  $('foto').required=false;$('titulo').value=String(e.data.titulo||'').slice(0,80);$('titulo').oninput();
+  decir('Llegó la imagen del armador. Revisá el texto y dejala esperando tu OK.');$('nueva').scrollIntoView();
+});
+if(window.opener)window.opener.postMessage({tipo:'panel-listo'},ARMADOR);
 $('nueva').onsubmit=async(e)=>{e.preventDefault();if(!lista)return decir('Elegí una imagen que se pueda abrir.');
   const b=e.submitter;b.disabled=true;
   try{const n=crypto.randomUUID()+'.jpg',s=sb.storage.from('redes-ofertasonline'),u=await s.upload(n,lista,{contentType:'image/jpeg'});if(u.error)throw u.error;
     const r=await sb.from(T).insert({titulo:$('titulo').value.trim(),imagen_url:s.getPublicUrl(n).data.publicUrl,texto_fb:$('fb').value,texto_ig:$('ig').value});if(r.error)throw r.error;
-    $('nueva').reset();ultimo=texto('');$('fb').value=$('ig').value=ultimo;lista=null;$('prev').hidden=true;decir('Listo, quedó esperando tu OK.');await cargar();
+    $('nueva').reset();ultimo=texto('');$('fb').value=$('ig').value=ultimo;lista=null;$('foto').required=true;$('prev').hidden=true;decir('Listo, quedó esperando tu OK.');await cargar();
   }catch(x){decir('No se pudo guardar: '+x.message)}b.disabled=false};
 
 function tarjeta(x){
