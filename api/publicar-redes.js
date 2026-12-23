@@ -4,6 +4,8 @@
 //   OO_META_TOKEN      token del usuario del sistema de OfertasOnline
 //   OO_FB_PAGE_ID      número de la página Ofertasonline.com
 //   OO_PUBLICAR_REAL   poner "si" para publicar de verdad. Si falta, todo es PRUEBA.
+//   OO_BUFFER_KEY      clave de Buffer. Si está, se publica por Buffer y no hacen falta las de Meta.
+import { cuentasBuffer, subirImagen, crear, resultado } from '../lib/buffer.js';
 const SUPABASE_URL = 'https://masizjjfngudxlpwyotj.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hc2l6ampmbmd1ZHhscHd5b3RqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc5NDgxNzQsImV4cCI6MjA5MzUyNDE3NH0._ZftZI5Or9_svrPfZ0mx5IoNzwoztIXcYOdkMmXaMAY'; // clave pública
 const FOTOS = `${SUPABASE_URL}/storage/v1/object/public/redes-ofertasonline/`;
@@ -51,11 +53,18 @@ export default async function handler(req, res) {
 
   const token = process.env.OO_META_TOKEN, pageId = process.env.OO_FB_PAGE_ID;
   const real = process.env.OO_PUBLICAR_REAL === 'si';
+  const bufferKey = process.env.OO_BUFFER_KEY;
+  const claves = !!bufferKey || !!(token && pageId);
+  const revisar = async () => {
+    if (!bufferKey) return cuentas(token, pageId);
+    const c = await cuentasBuffer(bufferKey, IG_ESPERADO);
+    return { ...c, pagina: c.fb.name, igUser: c.ig.name };
+  };
   const b = req.body || {};
 
   if (b.accion === 'estado') {
-    if (!token || !pageId) return salir(200, { ok: true, real: false, conectado: false, detalle: 'Faltan las claves de Meta en Vercel' });
-    try { const c = await cuentas(token, pageId); return salir(200, { ok: true, real, conectado: true, pagina: c.pagina, instagram: c.igUser }); }
+    if (!claves) return salir(200, { ok: true, real: false, conectado: false, detalle: 'Falta la clave de Buffer en Vercel' });
+    try { const c = await revisar(); return salir(200, { ok: true, real, conectado: true, pagina: c.pagina, instagram: c.igUser }); }
     catch (e) { return salir(200, { ok: true, real, conectado: false, detalle: e.message }); }
   }
 
@@ -79,27 +88,55 @@ export default async function handler(req, res) {
 
   if (!real) {
     let detalle = 'PRUEBA correcta: no se publicó nada. ';
-    if (!token || !pageId) detalle += 'Todavía faltan las claves de Meta.';
-    else try { const c = await cuentas(token, pageId); detalle += `Saldría en ${c.pagina} y @${c.igUser}.`; }
+    if (!claves) detalle += 'Todavía falta la clave de Buffer.';
+    else try { const c = await revisar(); detalle += `Saldría en ${c.pagina} y @${c.igUser}.`; }
     catch (e) { return devolver(502, 'error', 'PRUEBA con problema: ' + e.message); }
     try { await cambiar('', { estado: 'pendiente', detalle }); } catch (e) { return salir(502, { error: e.message }); }
     return salir(200, { ok: true, prueba: true, detalle });
   }
 
-  if (!token || !pageId) return devolver(503, 'error', 'Faltan las claves de Meta en Vercel');
+  if (!claves) return devolver(503, 'error', 'Falta la clave de Buffer en Vercel');
   let c;
-  try { c = await cuentas(token, pageId); } catch (e) { return devolver(502, 'error', e.message); }
+  try { c = await revisar(); } catch (e) { return devolver(502, 'error', e.message); }
 
   let fb = fila.fb_post_id, ig = fila.ig_media_id, dudoso = false;
   const errores = [];
-  if (!fb) {
+  if (bufferKey) {
+    let imagen;
+    try { imagen = await subirImagen(bufferKey, c.org, fila.imagen_url); } catch (e) { return devolver(502, 'error', e.message); }
+    // En paralelo para no pasar el límite de tiempo. El id se anota apenas existe, así no se repite.
+    const enviar = async (red, canal, texto, campo) => {
+      const nombre = red === 'facebook' ? 'Facebook' : 'Instagram';
+      try {
+        const nuevo = await crear(bufferKey, canal.id, red, texto, imagen);
+        await cambiar('', { [campo]: nuevo }).catch(() => {});
+        const r = await resultado(bufferKey, nuevo);
+        if (r.estado === 'sent') return nuevo;
+        if (r.estado === 'error') { errores.push(`${nombre}: ${r.detalle}`); return null; }
+        errores.push(`${nombre}: Buffer la recibió pero todavía no confirmó que salió`); dudoso = true; return nuevo;
+      } catch (e) { errores.push(`${nombre}: ${e.message}`); dudoso = dudoso || !!e.dudoso; return null; }
+    };
+    // En un reintento, primero se pregunta qué pasó con el envío anterior; solo se repite si falló.
+    const retomar = async (previo, ...datos) => {
+      if (!previo) return enviar(...datos);
+      const r = await resultado(bufferKey, previo, 3);
+      if (r.estado === 'sent') return previo;
+      if (r.estado === 'error') return enviar(...datos);
+      errores.push(`${datos[0] === 'facebook' ? 'Facebook' : 'Instagram'}: sigue sin confirmarse en Buffer`); dudoso = true; return previo;
+    };
+    [fb, ig] = await Promise.all([
+      retomar(fb, 'facebook', c.fb, fila.texto_fb, 'fb_post_id'),
+      retomar(ig, 'instagram', c.ig, fila.texto_ig, 'ig_media_id'),
+    ]);
+  }
+  if (!bufferKey && !fb) {
     try {
       const r = await graph('POST', `${pageId}/photos`, { url: fila.imagen_url, caption: fila.texto_fb, published: 'true' }, c.pageToken);
       fb = r.post_id || r.id;
       await cambiar('', { fb_post_id: fb }).catch(() => {}); // se anota enseguida para no repetirlo
     } catch (e) { errores.push('Facebook: ' + e.message); dudoso = dudoso || !!e.dudoso; }
   }
-  if (!ig) {
+  if (!bufferKey && !ig) {
     let publicando = false;
     try {
       const m = await graph('POST', `${c.igId}/media`, { image_url: fila.imagen_url, caption: fila.texto_ig }, token);
@@ -115,7 +152,7 @@ export default async function handler(req, res) {
     } catch (e) { errores.push('Instagram: ' + e.message); dudoso = dudoso || (publicando && !!e.dudoso); }
   }
 
-  const ok = !!(fb && ig);
+  const ok = !!(fb && ig) && !dudoso;
   const estado = ok ? 'publicada' : dudoso ? 'revisar' : 'error';
   let guardado = true;
   try { await cambiar('', { estado, fb_post_id: fb || null, ig_media_id: ig || null, detalle: errores.join(' | ') || null }); } catch (_) { guardado = false; }

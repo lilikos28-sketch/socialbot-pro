@@ -125,7 +125,7 @@ async function entrar(){
   const e=await api({accion:'estado'});
   if(!e.ok){$('panel').hidden=true;$('login').hidden=false;await sb.auth.signOut();return decir(e.error||'No pude entrar')}
   real=!!e.real;$('modo').className='caja '+(real?'real':'modo');
-  $('modo').textContent=(real?'PUBLICACIÓN REAL: al aprobar, sale en tus redes. ':'MODO PRUEBA: no se publica nada real. ')+(e.conectado?`Conectado a ${e.pagina} y @${e.instagram}.`:'Meta sin conectar: '+e.detalle+'.');
+  $('modo').textContent=(real?'PUBLICACIÓN REAL: al aprobar, sale en tus redes. ':'MODO PRUEBA: no se publica nada real. ')+(e.conectado?`Conectado a ${e.pagina} y @${e.instagram}.`:'Redes sin conectar: '+e.detalle+'.');
   await cargar();
 }
 $('login').onsubmit=async(e)=>{e.preventDefault();decir('');const r=await sb.auth.signInWithPassword({email:$('mail').value.trim(),password:$('clave').value});$('clave').value='';if(r.error)return decir('No pude entrar: '+r.error.message);entrar()};
