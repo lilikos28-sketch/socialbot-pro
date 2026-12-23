@@ -7,7 +7,7 @@
 const SUPABASE_URL = 'https://masizjjfngudxlpwyotj.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hc2l6ampmbmd1ZHhscHd5b3RqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc5NDgxNzQsImV4cCI6MjA5MzUyNDE3NH0._ZftZI5Or9_svrPfZ0mx5IoNzwoztIXcYOdkMmXaMAY'; // clave pública
 const FOTOS = `${SUPABASE_URL}/storage/v1/object/public/redes-ofertasonline/`;
-const GRAPH = 'https://graph.facebook.com/v21.0';
+const GRAPH = 'https://graph.facebook.com/v26.0';
 const IG_ESPERADO = 'ofertasonline.com.ar'; // freno: no publica en otra marca por error
 
 export const config = { maxDuration: 60 };
