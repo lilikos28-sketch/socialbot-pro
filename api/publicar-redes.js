@@ -90,7 +90,7 @@ export default async function handler(req, res) {
   if (!real) {
     let detalle = 'PRUEBA correcta: no se publicó nada. ';
     if (!claves) detalle += 'Todavía falta la clave de Buffer.';
-    else try { const c = await revisar(); detalle += `Saldría en ${c.pagina} y @${c.igUser}.`; }
+    else try { const c = await revisar(); if (bufferKey) { await subirImagen(bufferKey, c.org, fila.imagen_url); detalle += 'Buffer recibió bien la imagen. '; } detalle += `Saldría en ${c.pagina} y @${c.igUser}.`; }
     catch (e) { return devolver(502, 'error', 'PRUEBA con problema: ' + e.message); }
     try { await cambiar('', { estado: 'pendiente', detalle }); } catch (e) { return salir(502, { error: e.message }); }
     return salir(200, { ok: true, prueba: true, detalle });
