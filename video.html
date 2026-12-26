@@ -175,21 +175,22 @@ function caracteristicas(s,nombre){
   const fuera=new Set(nombre.toLowerCase().split(/\s+/));
   return s.split(/[.;|]\s+|,\s+/).map((p,i)=>{p=p.replace(/[.\s]+$/,'').replace(/\s{2,}/g,' ').trim();if(!i)p=p.split(' ').filter(w=>!fuera.has(w.toLowerCase())).join(' ');return p.charAt(0).toUpperCase()+p.slice(1)}).filter(p=>p.length>2&&p.length<34).slice(0,4).join('\n');
 }
+let traido='',ficha={};
 async function traer(){
   const l=$('link').value.trim();if(!l)return decir('Pegá el link del producto.');
   $('traer').disabled=true;decir('Trayendo el producto…');
   try{const r=await fetch(GEN+'/producto-link?url='+encodeURIComponent(l)),d=await r.json();if(!r.ok||!d.nombre)throw 0;
-    $('nombre').value=d.nombre;$('precio').value=d.precio||'';$('carac').value=caracteristicas(d.specs||d.descripcion||'',d.nombre);prod=null;
+    traido=l;$('nombre').value=d.nombre;$('precio').value=d.precio||'';$('carac').value=caracteristicas(d.specs||d.descripcion||'',d.nombre);ficha={lista:$('carac').value,texto:d.specs||d.descripcion||''};prod=null;
     if(d.foto){const f=await fetch('/api/img?u='+encodeURIComponent(d.foto));if(f.ok)prod=await recortar(await f.blob())}
     decir(prod?'Listo. Revisá los datos y tocá “Crear video”.':'Traje los datos, pero no la foto. Subila acá abajo.');
   }catch{decir('No pude leer ese link. Completá los datos y subí la foto.')}
   $('traer').disabled=false;editar();
 }
 // Para el botón Publicar: usa el video que ya está a la vista (si no cambió la música) o lo crea en el momento.
-window.SocialBotFuente={despues:$('portada'),clase:'p',nombre:()=>$('nombre').value.trim(),precio:()=>$('precio').value.trim(),texto:()=>'',enlace:()=>$('link').value.trim(),musica:()=>$('musica').selectedOptions[0].textContent,
+window.SocialBotFuente={despues:$('portada'),clase:'p',nombre:()=>$('nombre').value.trim(),precio:()=>$('precio').value.trim(),texto:()=>'',specs:()=>$('carac').value===ficha.lista?ficha.texto:lineas('carac',2).join(', '),problema:()=>$('traer').disabled?'Todavía se está trayendo el producto. Esperá un momento.':!$('nombre').value.trim()?'Primero traé un producto.':!prod?'Falta la foto del producto.':$('link').value.trim()&&$('link').value.trim()!==traido?'El link que pegaste no es el del producto que se ve. Tocá “Traer datos” o borrá el link.':'',enlace:()=>$('link').value.trim(),musica:()=>$('musica').selectedOptions[0].textContent,
   video:async avisar=>{if(ocupado)throw new Error('ya se está creando un video. Esperá a que termine.');if($('vid').hidden||hecho.mus!==cualMus()){avance=avisar;try{await crear()}finally{avance=null}}if($('vid').hidden)throw new Error($('msg').textContent);$('vid').pause();return hecho}};
 $('traer').onclick=traer;$('crear').onclick=crear;
-$('foto').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{prod=await recortar(f);decir('Foto lista.')}catch{decir('No pude abrir esa foto. Probá con JPG o PNG.')}editar()};
+$('foto').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{prod=await recortar(f);traido=$('link').value.trim();decir('Foto lista.')}catch{decir('No pude abrir esa foto. Probá con JPG o PNG.')}editar()};
 $('logo').onchange=async e=>{const f=e.target.files[0];if(f)try{logo=await createImageBitmap(f)}catch{decir('No pude abrir ese logo.')}editar()};
 $('tema').onchange=()=>{$('gancho').value=GANCHOS[$('tema').value];editar()};
 $('musica').onchange=()=>{$('cajaMus').hidden=$('musica').value!=='propia'};
@@ -200,4 +201,4 @@ for(const i of['nombre','precio','carac','gancho','web','wsp','pie','c1','c2'])$
   try{const r=await fetch('/api/img?u='+encodeURIComponent(GEN+'/logo.png'));if(r.ok)logo=await createImageBitmap(await r.blob())}catch{}
   ver();const p=new URLSearchParams(location.search).get('producto');if(p){$('link').value=p;traer()}
 })();
-</script><script src="lib/publicar-armador.js"></script></body></html>
+</script><script src="lib/textos.js"></script><script src="lib/vieja.js"></script><script src="lib/publicar-armador.js"></script></body></html>
