@@ -55,7 +55,7 @@ progress{width:100%;height:12px;margin-top:10px;accent-color:#4f46e5}.ver .bot,.
 <script src="lib/mp4-muxer.js"></script>
 <script>
 const $=i=>document.getElementById(i),W=1080,H=1920,FPS=30,DUR=12.5,BAR=DUR/6,GEN='https://socialbot-imagenes.lili-kos28.workers.dev';
-const cv=$('cv'),X=cv.getContext('2d');let prod=null,logo=null,ocupado=false,urls=[];
+const cv=$('cv'),X=cv.getContext('2d');let prod=null,logo=null,ocupado=false,urls=[],hecho=null;
 const GANCHOS={navidad:'Este regalo\nno termina\nen un cajón',reyes:'Los Reyes\neste año\nvinieron bien',regalo:'El regalo\nque sí\nva a usar',oferta:'Mirá\nlo que hay\nen esta caja'};
 const decir=t=>$('msg').textContent=t,cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),P=(t,a,d)=>cl((t-a)/d);
 const sal=p=>1-Math.pow(1-p,3),reb=p=>p<=0?0:p>=1?1:1+2.2*Math.pow(p-1,3)+1.2*Math.pow(p-1,2);
@@ -140,6 +140,7 @@ async function musica(){
       const n=ME[b][q];if(n&&(al||q%2===0))nota(n,t,al?.32:.7,.13,'triangle',4200,q%2?.25:-.25)}});
   return o.startRendering();
 }
+let avance=null;const cualMus=()=>$('musica').value+($('musica').value==='propia'&&$('mus').files[0]?$('mus').files[0].name+$('mus').files[0].size:'');
 async function crear(){
   if(!prod)return decir('Primero traé el producto o subí su foto.');
   if(!$('nombre').value.trim())return decir('Escribí el nombre del producto.');
@@ -160,9 +161,9 @@ async function crear(){
     const N=Math.round(DUR*FPS);
     for(let i=0;i<N;i++){if(falla)throw falla;cuadro(i/FPS);const f=new VideoFrame(cv,{timestamp:i*1e6/FPS,duration:1e6/FPS});ve.encode(f,{keyFrame:i%60===0});f.close();
       while(ve.encodeQueueSize>6&&!falla)await new Promise(r=>setTimeout(r,4));
-      if(i%8===0){$('prog').value=i/N;decir(`Creando el video… ${Math.round(i/N*100)} %`);await new Promise(r=>setTimeout(r,0))}}
+      if(i%8===0){$('prog').value=i/N;decir(`Creando el video… ${Math.round(i/N*100)} %`);if(avance)avance(i/N);await new Promise(r=>setTimeout(r,0))}}
     await ve.flush();await ae.flush();if(falla)throw falla;mx.finalize();
-    const nom=$('nombre').value.trim().toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'producto',u=URL.createObjectURL(new Blob([mx.target.buffer],{type:'video/mp4'}));
+    const nom=$('nombre').value.trim().toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'producto',archivo=new Blob([mx.target.buffer],{type:'video/mp4'}),u=URL.createObjectURL(archivo);hecho={blob:archivo,aac:esAac,mus:cualMus()};
     cuadro(PORT);const pu=URL.createObjectURL(await new Promise(r=>cv.toBlob(r,'image/jpeg',.93)));urls=[u,pu];
     $('vid').src=u;$('vid').hidden=false;cv.hidden=true;Object.assign($('bajar'),{href:u,download:`reel-${nom}.mp4`,hidden:false});Object.assign($('portada'),{href:pu,download:`portada-${nom}.jpg`,hidden:false});
     decir(esAac?'Listo. Miralo antes de publicarlo.':'Listo, pero el audio de este navegador puede fallar en Instagram. Mejor crealo en Chrome, en la computadora.');
@@ -184,6 +185,9 @@ async function traer(){
   }catch{decir('No pude leer ese link. Completá los datos y subí la foto.')}
   $('traer').disabled=false;editar();
 }
+// Para el botón Publicar: usa el video que ya está a la vista (si no cambió la música) o lo crea en el momento.
+window.SocialBotFuente={despues:$('portada'),clase:'p',nombre:()=>$('nombre').value.trim(),precio:()=>$('precio').value.trim(),texto:()=>'',musica:()=>$('musica').selectedOptions[0].textContent,
+  video:async avisar=>{if(ocupado)throw new Error('ya se está creando un video. Esperá a que termine.');if($('vid').hidden||hecho.mus!==cualMus()){avance=avisar;try{await crear()}finally{avance=null}}if($('vid').hidden)throw new Error($('msg').textContent);$('vid').pause();return hecho}};
 $('traer').onclick=traer;$('crear').onclick=crear;
 $('foto').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{prod=await recortar(f);decir('Foto lista.')}catch{decir('No pude abrir esa foto. Probá con JPG o PNG.')}editar()};
 $('logo').onchange=async e=>{const f=e.target.files[0];if(f)try{logo=await createImageBitmap(f)}catch{decir('No pude abrir ese logo.')}editar()};
@@ -196,4 +200,4 @@ for(const i of['nombre','precio','carac','gancho','web','wsp','pie','c1','c2'])$
   try{const r=await fetch('/api/img?u='+encodeURIComponent(GEN+'/logo.png'));if(r.ok)logo=await createImageBitmap(await r.blob())}catch{}
   ver();const p=new URLSearchParams(location.search).get('producto');if(p){$('link').value=p;traer()}
 })();
-</script></body></html>
+</script><script src="lib/publicar-armador.js"></script></body></html>

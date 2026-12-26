@@ -98,9 +98,17 @@ $('nueva').onsubmit=async(e)=>{e.preventDefault();if(!lista)return decir('Elegí
     $('nueva').reset();ultimo=texto('');$('fb').value=$('ig').value=ultimo;lista=null;$('foto').required=true;$('prev').hidden=true;decir('Listo, quedó esperando tu OK.');await cargar();
   }catch(x){decir('No se pudo guardar: '+x.message)}b.disabled=false};
 
+const esVideo=(x)=>/\.mp4$/.test(x.imagen_url),pausa=(s)=>new Promise(r=>setTimeout(r,s*1000));
+// Instagram puede tardar unos minutos: se pregunta varias veces antes de decir que no se sabe.
+async function esperarRed(id){
+  const E=[10,15,20,30,30,45,45,60,60];let j={};
+  for(let n=0;n<E.length;n++){decir('Esperando que la red confirme. Puede tardar hasta 5 minutos, no cierres esta página.');await pausa(E[n]);j=await api({accion:'confirmar',id,ultimo:n===E.length-1}).catch(()=>({pendiente:true}));if(!j.pendiente)break}
+  return j;
+}
+const mirados=new Set();
 function tarjeta(x){
   const vieja=x.estado==='publicando'&&Date.now()-new Date(x.updated_at)>180000,duda=x.estado==='revisar'||vieja;
-  const c=el('div',{className:'caja'},el('strong',{textContent:x.titulo}),el('img',{className:'foto',src:x.imagen_url,alt:'Imagen de '+x.titulo}));
+  const c=el('div',{className:'caja'},el('strong',{textContent:x.titulo}),esVideo(x)?el('video',{className:'foto',src:x.imagen_url,controls:true,muted:true,preload:'metadata'}):el('img',{className:'foto',src:x.imagen_url,alt:'Imagen de '+x.titulo}));
   if(x.estado==='publicando'&&!vieja){c.append(el('p',{className:'det',textContent:'Publicando… actualizá en un minuto.'}));return c}
   const campo=(k,n,max)=>{const t=el('textarea',{rows:6,value:x[k],id:k+x.id});if(max)t.maxLength=max;c.append(el('label',{htmlFor:k+x.id,textContent:n}),t);return t};
   const fb=campo('texto_fb','Texto para Facebook'),ig=campo('texto_ig','Texto para Instagram',2200);
@@ -114,16 +122,18 @@ function tarjeta(x){
   si.onclick=hacer(async()=>{
     if(duda)return cambiar({estado:'error',detalle:'Lista para reintentar'});
     await cambiar({texto_fb:fb.value,texto_ig:ig.value});
-    const j=await api({id:x.id});
+    let j=await api({id:x.id});if(j.pendiente)j=await esperarRed(x.id);
     decir(j.prueba?j.detalle:j.ok?'Publicada en '+[j.facebook&&'Facebook',j.instagram&&'Instagram'].filter(Boolean).join(' e ')+' ✓':'Atención: '+(j.error||'no se pudo publicar'));
   });
-  no.onclick=hacer(()=>cambiar(duda?{estado:'publicada',detalle:'Confirmada a mano'}:{estado:'descartada',detalle:null}));
+  no.onclick=hacer(async()=>{await cambiar(duda?{estado:'publicada',detalle:'Confirmada a mano'}:{estado:'descartada',detalle:null});
+    if(esVideo(x))await sb.storage.from('redes-ofertasonline').remove([x.imagen_url.split('/redes-ofertasonline/')[1]]).catch(()=>{})});
   c.append(el('div',{className:'fila'},si,no));return c;
 }
 async function cargar(){
   const r=await sb.from(T).select('*').order('created_at',{ascending:false}).limit(60);
   if(r.error)return decir('No pude leer la cola: '+r.error.message);
   const p=r.data.filter(x=>!['publicada','descartada'].includes(x.estado)),h=r.data.filter(x=>['publicada','descartada'].includes(x.estado)).slice(0,8);
+  mirarDudas(p);
   $('tPend').textContent=`Esperan tu OK (${p.length})`;
   $('pend').replaceChildren(...(p.length?p.map(tarjeta):[el('div',{className:'caja',textContent:'No hay nada esperando. Agregá una publicación acá abajo.'})]));
   $('hist').replaceChildren(...(h.length?h.map(x=>el('p',{textContent:`${x.estado==='publicada'?'✅ Publicada':'🚫 Descartada'}: ${x.titulo}`})):[el('p',{textContent:'Todavía no hay.'})]));
@@ -137,6 +147,13 @@ $('fCod').onsubmit=async(e)=>{e.preventDefault();const a=$('cod1').value,b=e.sub
   b.disabled=true;const r=await sb.rpc('codigo_definir',{p_codigo:a}),d=r.data||{};b.disabled=false;
   if(r.error||!d.ok)return decir('No se guardó: '+(d.error||'probá de nuevo en un rato')+'.');
   e.target.reset();decir('Código guardado. Ya lo podés usar en el armador.');verCodigo()};
+// Al abrir el panel, lo que quedó sin confirmar se consulta solo, una vez por pieza.
+async function mirarDudas(p){
+  let cambio=false;
+  for(const x of p)if((x.fb_post_id||x.ig_media_id)&&!mirados.has(x.id)&&(x.estado==='revisar'||x.estado==='publicando'&&Date.now()-new Date(x.updated_at)>180000)){
+    mirados.add(x.id);const j=await api({accion:'confirmar',id:x.id,ultimo:true}).catch(()=>({}));if(j.estado&&j.estado!==x.estado)cambio=true}
+  if(cambio)await cargar();
+}
 async function entrar(){
   const {data}=await sb.auth.getSession(),s=!!data.session;$('login').hidden=s;$('panel').hidden=!s;if(!s)return;
   const e=await api({accion:'estado'});

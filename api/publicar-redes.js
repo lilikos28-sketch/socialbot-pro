@@ -6,7 +6,7 @@
 //   OO_PUBLICAR_REAL   poner "si" para publicar de verdad. Si falta, todo es PRUEBA.
 //   OO_BUFFER_KEY      clave de Buffer (creada el 23/12/2026, vence a lo sumo el 23/12/2027: renovarla antes).
 //                      Si está, se publica por Buffer y no hacen falta las de Meta.
-import { cuentasBuffer, subirImagen, crear, resultado } from '../lib/buffer.js';
+import { cuentasBuffer, subirMedio, crear, estados } from '../lib/buffer.js';
 const SUPABASE_URL = 'https://masizjjfngudxlpwyotj.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hc2l6ampmbmd1ZHhscHd5b3RqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc5NDgxNzQsImV4cCI6MjA5MzUyNDE3NH0._ZftZI5Or9_svrPfZ0mx5IoNzwoztIXcYOdkMmXaMAY'; // clave pública
 const FOTOS = `${SUPABASE_URL}/storage/v1/object/public/redes-ofertasonline/`;
@@ -14,6 +14,10 @@ const GRAPH = 'https://graph.facebook.com/v26.0';
 const IG_ESPERADO = 'ofertasonline.com.ar'; // freno: no publica en otra marca por error
 
 const ARMADOR = 'https://socialbot-imagenes.lili-kos28.workers.dev';
+// Lo que viene del armador trae en la ruta el formato y las redes elegidas; lo del panel es una imagen, como publicación en las dos.
+const RUTA = /^armador\/(post|historia|reel)-(fi|f|i)\/[0-9a-f-]+\.(jpg|mp4)$/;
+const ESPERA = 'Esperando que la red confirme.', SIN_CONFIRMAR = 'Buffer la recibió, pero la red todavía no confirmó que salió.';
+const REDES = { facebook: ['Facebook', 'fb_post_id'], instagram: ['Instagram', 'ig_media_id'] };
 const ARMADOR_EN_PRUEBA = false; // poner true para que lo que llega desde el armador nunca se publique
 
 export const config = { maxDuration: 60 };
@@ -108,10 +112,57 @@ export default async function handler(req, res) {
     return r.json();
   };
 
-  if (llave && (b.accion === 'consultar' || b.accion === 'descartar')) {
+  const leer = async () => {
+    if (llave) return (await cambiar(null, {}))[0];
+    const r = await sb(`cola_ofertasonline?id=eq.${id}`);
+    if (!r.ok) throw new Error('No se pudo leer la cola');
+    return (await r.json())[0];
+  };
+  const formato = (f) => {
+    const [, tipo = 'post', cuales = 'fi', ext = 'jpg'] = RUTA.exec(f.imagen_url.slice(FOTOS.length)) || [];
+    return { tipo, video: ext === 'mp4', redes: Object.keys(REDES).filter((k) => cuales.includes(k[0])) };
+  };
+  // Buffer ya tiene su copia: el video se saca para no llenar el espacio gratis. Si no se puede, no pasa nada.
+  const sacarVideo = async (f) => {
+    if (!formato(f).video) return;
+    await fetch(`${SUPABASE_URL}/storage/v1/object/redes-ofertasonline/${f.imagen_url.slice(FOTOS.length)}`, { method: 'DELETE', headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}` }, signal: AbortSignal.timeout(8000) }).catch(() => {});
+  };
+  // Pregunta una vez cómo van los envíos y anota el resultado. ultimo = ya se esperó bastante, no seguir en "publicando".
+  const confirmar = async (f, ultimo) => {
+    const { redes } = formato(f), errores = String(f.detalle || '').split(' | ').filter((x) => x && x !== ESPERA && x !== SIN_CONFIRMAR);
+    const st = await estados(bufferKey, redes.map((k) => f[REDES[k][1]]).filter(Boolean)), ids = {};
+    let espera = false;
+    for (const k of redes) {
+      const [nombre, campo] = REDES[k], e = f[campo] && st[f[campo]];
+      ids[campo] = f[campo] || null;
+      if (e && e.estado === 'error') { ids[campo] = null; errores.push(`${nombre}: ${e.detalle}`); }
+      if (e && e.estado === 'pendiente') espera = true;
+    }
+    const falta = redes.some((k) => !ids[REDES[k][1]]);
+    const estado = espera ? (ultimo ? 'revisar' : 'publicando') : falta ? 'error' : 'publicada';
+    const detalle = [espera && (ultimo ? SIN_CONFIRMAR : ESPERA), ...errores].filter(Boolean).join(' | ') || null;
+    let guardado = true;
+    try { await cambiar(['publicando', 'revisar'], { ...ids, estado, detalle }); } catch (_) { guardado = false; }
+    if (estado === 'publicada') await sacarVideo(f);
+    return salir(200, { ok: estado === 'publicada', pendiente: estado === 'publicando', estado, facebook: !!ids.fb_post_id, instagram: !!ids.ig_media_id, guardado, error: estado === 'publicada' ? undefined : detalle });
+  };
+
+  if (b.accion === 'confirmar') {
     try {
-      const [f] = b.accion === 'consultar' ? await cambiar(null, {}) : await cambiar(['pendiente', 'error'], { estado: 'descartada' });
-      return salir(200, f ? { ok: true, estado: f.estado, detalle: f.detalle } : { error: 'No encontré la pieza' });
+      const f = await leer(), ultimo = b.ultimo === true, detalle = String((f && f.detalle) || '');
+      if (!f) return salir(404, { error: 'No encontré la pieza' });
+      if (bufferKey && f.estado === 'publicando' && detalle.startsWith(ESPERA)) return confirmar(f, ultimo);
+      if (bufferKey && f.estado === 'revisar' && detalle.startsWith(SIN_CONFIRMAR)) return confirmar(f, true);
+      // Todavía se está mandando a Buffer. Si no terminó en varios minutos, no se sabe qué llegó a salir.
+      if (f.estado === 'publicando' && ultimo) await cambiar(['publicando'], { estado: 'revisar', detalle: 'Se cortó mientras se mandaba a Buffer.' });
+      return salir(200, { ok: f.estado === 'publicada', pendiente: f.estado === 'publicando' && !ultimo, estado: f.estado === 'publicando' && ultimo ? 'revisar' : f.estado, facebook: !!f.fb_post_id, instagram: !!f.ig_media_id, error: detalle || undefined });
+    } catch (e) { return salir(502, { error: e.message }); }
+  }
+  if (llave && b.accion === 'descartar') {
+    try {
+      const [f] = await cambiar(['pendiente', 'error'], { estado: 'descartada' });
+      if (f) await sacarVideo(f);
+      return salir(200, f ? { ok: true, estado: f.estado } : { error: 'No encontré la pieza' });
     } catch (e) { return salir(502, { error: e.message }); }
   }
   if (b.accion) return salir(400, { error: 'Pedido desconocido' });
@@ -122,16 +173,14 @@ export default async function handler(req, res) {
   catch (e) { return salir(502, { error: e.message }); }
   if (!fila) return salir(409, { error: 'Esta pieza no está esperando aprobación' });
 
-  const devolver = async (s, estado, detalle) => { await cambiar(null, { estado, detalle }).catch(() => {}); return salir(s, { error: detalle }); };
+  const devolver = async (s, estado, detalle) => { await cambiar(null, { estado, detalle }).catch(() => {}); return salir(s, { estado, error: detalle }); };
   if (!String(fila.imagen_url).startsWith(FOTOS)) return devolver(400, 'error', 'La imagen no es válida');
-  // Lo que viene del armador trae en la ruta el formato y las redes elegidas; lo del panel es publicación en las dos.
-  const [, tipo = 'post', cuales = 'fi'] = /^armador\/(post|historia)-(fi|f|i)\//.exec(fila.imagen_url.slice(FOTOS.length)) || [];
-  const vaFb = cuales.includes('f'), vaIg = cuales.includes('i');
+  const { tipo, video, redes } = formato(fila), vaFb = redes.includes('facebook'), vaIg = redes.includes('instagram');
 
   if (!real) {
     let detalle = 'PRUEBA correcta: no se publicó nada. ';
     if (!claves) detalle += 'Todavía falta la clave de Buffer.';
-    else try { const c = await revisar(); if (bufferKey) { await subirImagen(bufferKey, c.org, fila.imagen_url); detalle += 'Buffer recibió bien la imagen. '; } detalle += `Saldría como ${tipo === 'historia' ? 'historia' : 'publicación'} en ${[vaFb && c.pagina, vaIg && '@' + c.igUser].filter(Boolean).join(' y ')}.`; }
+    else try { const c = await revisar(); if (bufferKey) { await subirMedio(bufferKey, c.org, fila.imagen_url); detalle += `Buffer recibió bien ${video ? 'el video' : 'la imagen'}. `; } detalle += `Saldría como ${{ post: 'publicación', reel: 'Reel', historia: video ? 'historia con video' : 'historia' }[tipo]} en ${[vaFb && c.pagina, vaIg && '@' + c.igUser].filter(Boolean).join(' y ')}.`; }
     catch (e) { return devolver(502, 'error', 'PRUEBA con problema: ' + e.message); }
     try { await cambiar(null, { estado: 'pendiente', detalle }); } catch (e) { return salir(502, { error: e.message }); }
     return salir(200, { ok: true, prueba: true, detalle });
@@ -141,45 +190,42 @@ export default async function handler(req, res) {
   let c;
   try { c = await revisar(); } catch (e) { return devolver(502, 'error', e.message); }
 
-  if (tipo === 'historia' && !bufferKey) return devolver(503, 'error', 'Las historias salen solo por Buffer');
-  let fb = fila.fb_post_id, ig = fila.ig_media_id, dudoso = false;
+  if (tipo !== 'post' && !bufferKey) return devolver(503, 'error', 'Las historias y los Reels salen solo por Buffer');
   const errores = [];
+  let dudoso = false;
   if (bufferKey) {
-    let imagen;
-    try { imagen = await subirImagen(bufferKey, c.org, fila.imagen_url); } catch (e) { return devolver(502, 'error', e.message); }
-    // En paralelo para no pasar el límite de tiempo. El id se anota apenas existe, así no se repite.
-    const enviar = async (red, canal, texto, campo) => {
-      const nombre = red === 'facebook' ? 'Facebook' : 'Instagram';
-      try {
-        const nuevo = await crear(bufferKey, canal.id, red, texto, imagen, tipo);
-        await cambiar(null, { [campo]: nuevo }).catch(() => {});
-        const r = await resultado(bufferKey, nuevo);
-        if (r.estado === 'sent') return nuevo;
-        if (r.estado === 'error') { errores.push(`${nombre}: ${r.detalle}`); return null; }
-        errores.push(`${nombre}: Buffer la recibió pero todavía no confirmó que salió`); dudoso = true; return nuevo;
-      } catch (e) { errores.push(`${nombre}: ${e.message}`); dudoso = dudoso || !!e.dudoso; return null; }
-    };
+    let medio;
+    try { medio = await subirMedio(bufferKey, c.org, fila.imagen_url); } catch (e) { return devolver(502, 'error', e.message); }
     // En un reintento, primero se pregunta qué pasó con el envío anterior; solo se repite si falló.
-    const retomar = async (previo, ...datos) => {
-      if (!previo) return enviar(...datos);
-      const r = await resultado(bufferKey, previo, 3);
-      if (r.estado === 'sent') return previo;
-      if (r.estado === 'error') return enviar(...datos);
-      errores.push(`${datos[0] === 'facebook' ? 'Facebook' : 'Instagram'}: sigue sin confirmarse en Buffer`); dudoso = true; return previo;
-    };
-    [fb, ig] = await Promise.all([
-      vaFb && retomar(fb, 'facebook', c.fb, fila.texto_fb, 'fb_post_id'),
-      vaIg && retomar(ig, 'instagram', c.ig, fila.texto_ig, 'ig_media_id'),
-    ]);
+    const antes = await estados(bufferKey, redes.map((k) => fila[REDES[k][1]]).filter(Boolean));
+    // En paralelo para no pasar el límite de tiempo. El id se anota apenas existe, así no se repite.
+    await Promise.all(redes.map(async (k) => {
+      const [nombre, campo] = REDES[k], previo = fila[campo];
+      if (previo && antes[previo].estado !== 'error') return;
+      fila[campo] = null;
+      try {
+        fila[campo] = await crear(bufferKey, c[k === 'facebook' ? 'fb' : 'ig'].id, k, k === 'facebook' ? fila.texto_fb : fila.texto_ig, medio, tipo, video);
+        await cambiar(null, { [campo]: fila[campo] }).catch(() => {});
+      } catch (e) { errores.push(`${nombre}: ${e.message}`); dudoso = dudoso || !!e.dudoso; }
+    }));
+    // Si no se sabe si un envío llegó a Buffer, no se puede confirmar solo: lo tiene que mirar ella.
+    if (dudoso) return devolver(502, 'revisar', errores.join(' | '));
+    fila.detalle = [ESPERA, ...errores].join(' | ');
+    try { await cambiar(null, { estado: 'publicando', detalle: fila.detalle, fb_post_id: fila.fb_post_id, ig_media_id: fila.ig_media_id }); } catch (_) { /* se vuelve a anotar al confirmar */ }
+    await esperar(4000);
+    return confirmar(fila, false); // si la red todavía está procesando, el navegador sigue preguntando
   }
-  if (!bufferKey && vaFb && !fb) {
+
+  // Desde acá, solo si algún día se vuelve a publicar directo por Meta (sin Buffer).
+  let fb = fila.fb_post_id, ig = fila.ig_media_id;
+  if (vaFb && !fb) {
     try {
       const r = await graph('POST', `${pageId}/photos`, { url: fila.imagen_url, caption: fila.texto_fb, published: 'true' }, c.pageToken);
       fb = r.post_id || r.id;
       await cambiar(null, { fb_post_id: fb }).catch(() => {}); // se anota enseguida para no repetirlo
     } catch (e) { errores.push('Facebook: ' + e.message); dudoso = dudoso || !!e.dudoso; }
   }
-  if (!bufferKey && vaIg && !ig) {
+  if (vaIg && !ig) {
     let publicando = false;
     try {
       const m = await graph('POST', `${c.igId}/media`, { image_url: fila.imagen_url, caption: fila.texto_ig }, token);
