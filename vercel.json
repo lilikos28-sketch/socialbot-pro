@@ -26,6 +26,12 @@
   ],
   "redirects": [
     {
+      "source": "/:ruta*",
+      "has": [{ "type": "host", "value": "ofertasbot.vercel.app" }],
+      "destination": "https://socialbot-imagenes.lili-kos28.workers.dev/",
+      "permanent": false
+    },
+    {
       "source": "/crear",
       "destination": "https://socialbot-imagenes.lili-kos28.workers.dev/",
       "permanent": false
