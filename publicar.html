@@ -16,7 +16,7 @@ button{font:600 16px/1.2 inherit;font-family:inherit;min-height:46px;padding:10p
 button.si{background:#c00;border-color:#c00;color:#fff}button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid #1d1a18;outline-offset:2px}
 .fila{display:flex;gap:10px;margin-top:14px}.fila .si{flex:1}
-.foto{display:block;width:100%;max-width:280px;margin:10px auto;border-radius:8px;aspect-ratio:4/5;object-fit:cover;background:#eee}
+.foto{display:block;width:100%;max-width:280px;margin:10px auto;border-radius:8px;aspect-ratio:4/5;object-fit:contain;background:#eee}
 .modo{background:#ffe600;border-color:#d6bf00}.real{background:#fff;border:2px solid #c00}
 .det{font-size:14px;color:#5c554d;margin-top:8px;overflow-wrap:anywhere}
 .hist p{padding:8px 0;border-top:1px solid #eee7dd;font-size:15px}.hist p:first-child{border:0}
@@ -107,7 +107,7 @@ function tarjeta(x){
     if(duda)return cambiar({estado:'error',detalle:'Lista para reintentar'});
     await cambiar({texto_fb:fb.value,texto_ig:ig.value});
     const j=await api({id:x.id});
-    decir(j.prueba?j.detalle:j.ok?'Publicada en Facebook e Instagram ✓':'Atención: '+(j.error||'no se pudo publicar'));
+    decir(j.prueba?j.detalle:j.ok?'Publicada en '+[j.facebook&&'Facebook',j.instagram&&'Instagram'].filter(Boolean).join(' e ')+' ✓':'Atención: '+(j.error||'no se pudo publicar'));
   });
   no.onclick=hacer(()=>cambiar(duda?{estado:'publicada',detalle:'Confirmada a mano'}:{estado:'descartada',detalle:null}));
   c.append(el('div',{className:'fila'},si,no));return c;

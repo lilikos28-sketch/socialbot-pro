@@ -14,6 +14,7 @@ const GRAPH = 'https://graph.facebook.com/v26.0';
 const IG_ESPERADO = 'ofertasonline.com.ar'; // freno: no publica en otra marca por error
 
 const ARMADOR = 'https://socialbot-imagenes.lili-kos28.workers.dev';
+const ARMADOR_EN_PRUEBA = true; // true: lo que llega desde el armador nunca se publica
 
 export const config = { maxDuration: 60 };
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -64,8 +65,7 @@ export default async function handler(req, res) {
 
   const token = process.env.OO_META_TOKEN, pageId = process.env.OO_FB_PAGE_ID;
   const b = req.body || {};
-  // El armador está en etapa de prueba: lo que llega desde ahí nunca se publica, aunque el panel esté en modo real.
-  const real = process.env.OO_PUBLICAR_REAL === 'si' && !desdeArmador && b.prueba !== true;
+  const real = process.env.OO_PUBLICAR_REAL === 'si' && !(desdeArmador && ARMADOR_EN_PRUEBA) && b.prueba !== true;
   const bufferKey = process.env.OO_BUFFER_KEY;
   const claves = !!bufferKey || !!(token && pageId);
   const revisar = async () => {
@@ -96,11 +96,14 @@ export default async function handler(req, res) {
 
   const devolver = async (s, estado, detalle) => { await cambiar('', { estado, detalle }).catch(() => {}); return salir(s, { error: detalle }); };
   if (!String(fila.imagen_url).startsWith(FOTOS)) return devolver(400, 'error', 'La imagen no es válida');
+  // Lo que viene del armador trae en la ruta el formato y las redes elegidas; lo del panel es publicación en las dos.
+  const [, tipo = 'post', cuales = 'fi'] = /^armador\/(post|historia)-(fi|f|i)\//.exec(fila.imagen_url.slice(FOTOS.length)) || [];
+  const vaFb = cuales.includes('f'), vaIg = cuales.includes('i');
 
   if (!real) {
     let detalle = 'PRUEBA correcta: no se publicó nada. ';
     if (!claves) detalle += 'Todavía falta la clave de Buffer.';
-    else try { const c = await revisar(); if (bufferKey) { await subirImagen(bufferKey, c.org, fila.imagen_url); detalle += 'Buffer recibió bien la imagen. '; } detalle += `Saldría en ${c.pagina} y @${c.igUser}.`; }
+    else try { const c = await revisar(); if (bufferKey) { await subirImagen(bufferKey, c.org, fila.imagen_url); detalle += 'Buffer recibió bien la imagen. '; } detalle += `Saldría como ${tipo === 'historia' ? 'historia' : 'publicación'} en ${[vaFb && c.pagina, vaIg && '@' + c.igUser].filter(Boolean).join(' y ')}.`; }
     catch (e) { return devolver(502, 'error', 'PRUEBA con problema: ' + e.message); }
     try { await cambiar('', { estado: 'pendiente', detalle }); } catch (e) { return salir(502, { error: e.message }); }
     return salir(200, { ok: true, prueba: true, detalle });
@@ -110,6 +113,7 @@ export default async function handler(req, res) {
   let c;
   try { c = await revisar(); } catch (e) { return devolver(502, 'error', e.message); }
 
+  if (tipo === 'historia' && !bufferKey) return devolver(503, 'error', 'Las historias salen solo por Buffer');
   let fb = fila.fb_post_id, ig = fila.ig_media_id, dudoso = false;
   const errores = [];
   if (bufferKey) {
@@ -119,7 +123,7 @@ export default async function handler(req, res) {
     const enviar = async (red, canal, texto, campo) => {
       const nombre = red === 'facebook' ? 'Facebook' : 'Instagram';
       try {
-        const nuevo = await crear(bufferKey, canal.id, red, texto, imagen);
+        const nuevo = await crear(bufferKey, canal.id, red, texto, imagen, tipo);
         await cambiar('', { [campo]: nuevo }).catch(() => {});
         const r = await resultado(bufferKey, nuevo);
         if (r.estado === 'sent') return nuevo;
@@ -136,18 +140,18 @@ export default async function handler(req, res) {
       errores.push(`${datos[0] === 'facebook' ? 'Facebook' : 'Instagram'}: sigue sin confirmarse en Buffer`); dudoso = true; return previo;
     };
     [fb, ig] = await Promise.all([
-      retomar(fb, 'facebook', c.fb, fila.texto_fb, 'fb_post_id'),
-      retomar(ig, 'instagram', c.ig, fila.texto_ig, 'ig_media_id'),
+      vaFb && retomar(fb, 'facebook', c.fb, fila.texto_fb, 'fb_post_id'),
+      vaIg && retomar(ig, 'instagram', c.ig, fila.texto_ig, 'ig_media_id'),
     ]);
   }
-  if (!bufferKey && !fb) {
+  if (!bufferKey && vaFb && !fb) {
     try {
       const r = await graph('POST', `${pageId}/photos`, { url: fila.imagen_url, caption: fila.texto_fb, published: 'true' }, c.pageToken);
       fb = r.post_id || r.id;
       await cambiar('', { fb_post_id: fb }).catch(() => {}); // se anota enseguida para no repetirlo
     } catch (e) { errores.push('Facebook: ' + e.message); dudoso = dudoso || !!e.dudoso; }
   }
-  if (!bufferKey && !ig) {
+  if (!bufferKey && vaIg && !ig) {
     let publicando = false;
     try {
       const m = await graph('POST', `${c.igId}/media`, { image_url: fila.imagen_url, caption: fila.texto_ig }, token);
@@ -163,7 +167,7 @@ export default async function handler(req, res) {
     } catch (e) { errores.push('Instagram: ' + e.message); dudoso = dudoso || (publicando && !!e.dudoso); }
   }
 
-  const ok = !!(fb && ig) && !dudoso;
+  const ok = (!vaFb || !!fb) && (!vaIg || !!ig) && !dudoso;
   const estado = ok ? 'publicada' : dudoso ? 'revisar' : 'error';
   let guardado = true;
   try { await cambiar('', { estado, fb_post_id: fb || null, ig_media_id: ig || null, detalle: errores.join(' | ') || null }); } catch (_) { guardado = false; }
