@@ -13,6 +13,8 @@ const FOTOS = `${SUPABASE_URL}/storage/v1/object/public/redes-ofertasonline/`;
 const GRAPH = 'https://graph.facebook.com/v26.0';
 const IG_ESPERADO = 'ofertasonline.com.ar'; // freno: no publica en otra marca por error
 
+const ARMADOR = 'https://socialbot-imagenes.lili-kos28.workers.dev';
+
 export const config = { maxDuration: 60 };
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -44,6 +46,14 @@ async function cuentas(token, pageId) {
 export default async function handler(req, res) {
   const salir = (s, o) => res.status(s).json(o);
   res.setHeader('Cache-Control', 'no-store');
+  const desdeArmador = req.headers.origin === ARMADOR;
+  if (desdeArmador) {
+    res.setHeader('Access-Control-Allow-Origin', ARMADOR);
+    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+  }
   if (req.method !== 'POST') return salir(405, { error: 'Método no permitido' });
   const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!bearer) return salir(401, { error: 'Iniciá sesión' });
@@ -53,7 +63,9 @@ export default async function handler(req, res) {
   if (!adm.ok || (await adm.json().catch(() => false)) !== true) return salir(403, { error: 'Solo la administradora' });
 
   const token = process.env.OO_META_TOKEN, pageId = process.env.OO_FB_PAGE_ID;
-  const real = process.env.OO_PUBLICAR_REAL === 'si';
+  const b = req.body || {};
+  // El armador está en etapa de prueba: lo que llega desde ahí nunca se publica, aunque el panel esté en modo real.
+  const real = process.env.OO_PUBLICAR_REAL === 'si' && !desdeArmador && b.prueba !== true;
   const bufferKey = process.env.OO_BUFFER_KEY;
   const claves = !!bufferKey || !!(token && pageId);
   const revisar = async () => {
@@ -61,8 +73,6 @@ export default async function handler(req, res) {
     const c = await cuentasBuffer(bufferKey, IG_ESPERADO);
     return { ...c, pagina: c.fb.name, igUser: c.ig.name };
   };
-  const b = req.body || {};
-
   if (b.accion === 'estado') {
     if (!claves) return salir(200, { ok: true, real: false, conectado: false, detalle: 'Falta la clave de Buffer en Vercel' });
     try { const c = await revisar(); return salir(200, { ok: true, real, conectado: true, pagina: c.pagina, instagram: c.igUser }); }
