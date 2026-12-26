@@ -63,7 +63,7 @@ const sb=supabase.createClient(URL_SB,KEY_SB);
 let real=false,lista=null;
 const el=(t,p={},...h)=>{const e=Object.assign(document.createElement(t),p);e.append(...h);return e};
 const decir=(t)=>{$('msg').textContent=t;$('msg').hidden=!t};
-const texto=(p)=>`${p||'[producto]'}\n\n🚀 Pedilo hoy y te llega hoy en Posadas\n🛒 Lo encontrás en ofertasonline.com.ar\n📲 WhatsApp: 3765 101958\n💳 Efectivo o tarjeta en 1 pago`;
+const texto=(p)=>`${p||'[producto]'}\n\n🛒 Lo encontrás en ofertasonline.com.ar\n📲 WhatsApp: 3765 101958\n💳 Efectivo o tarjeta en 1 pago`;
 let ultimo=texto('');$('fb').value=$('ig').value=ultimo;
 $('titulo').oninput=()=>{const n=texto($('titulo').value.trim());for(const k of['fb','ig'])if($(k).value===ultimo)$(k).value=n;ultimo=n};
 
