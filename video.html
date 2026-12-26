@@ -186,7 +186,7 @@ async function traer(){
   $('traer').disabled=false;editar();
 }
 // Para el botón Publicar: usa el video que ya está a la vista (si no cambió la música) o lo crea en el momento.
-window.SocialBotFuente={despues:$('portada'),clase:'p',nombre:()=>$('nombre').value.trim(),precio:()=>$('precio').value.trim(),texto:()=>'',musica:()=>$('musica').selectedOptions[0].textContent,
+window.SocialBotFuente={despues:$('portada'),clase:'p',nombre:()=>$('nombre').value.trim(),precio:()=>$('precio').value.trim(),texto:()=>'',enlace:()=>$('link').value.trim(),musica:()=>$('musica').selectedOptions[0].textContent,
   video:async avisar=>{if(ocupado)throw new Error('ya se está creando un video. Esperá a que termine.');if($('vid').hidden||hecho.mus!==cualMus()){avance=avisar;try{await crear()}finally{avance=null}}if($('vid').hidden)throw new Error($('msg').textContent);$('vid').pause();return hecho}};
 $('traer').onclick=traer;$('crear').onclick=crear;
 $('foto').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{prod=await recortar(f);decir('Foto lista.')}catch{decir('No pude abrir esa foto. Probá con JPG o PNG.')}editar()};
