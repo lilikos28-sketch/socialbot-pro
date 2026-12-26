@@ -14,7 +14,7 @@ const GRAPH = 'https://graph.facebook.com/v26.0';
 const IG_ESPERADO = 'ofertasonline.com.ar'; // freno: no publica en otra marca por error
 
 const ARMADOR = 'https://socialbot-imagenes.lili-kos28.workers.dev';
-const ARMADOR_EN_PRUEBA = true; // true: lo que llega desde el armador nunca se publica
+const ARMADOR_EN_PRUEBA = false; // poner true para que lo que llega desde el armador nunca se publique
 
 export const config = { maxDuration: 60 };
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
