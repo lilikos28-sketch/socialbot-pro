@@ -44,6 +44,14 @@ button.si{background:#c00;border-color:#c00;color:#fff}button:disabled{opacity:.
     <div class="fila"><button class="si">Dejar esperando mi OK</button></div>
     <p class="det">Esto no publica nada.</p>
   </form>
+  <h2 id="codigo">Código para publicar</h2>
+  <form id="fCod" class="caja">
+    <p id="codEst" class="det" style="margin:0">Revisando…</p>
+    <label for="cod1">Código nuevo, de 8 números</label><input id="cod1" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" title="8 números" autocomplete="new-password" required>
+    <label for="cod2">Repetilo</label><input id="cod2" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" title="8 números" autocomplete="new-password" required>
+    <div class="fila"><button class="si">Guardar código</button></div>
+    <p class="det">Es el que pide el botón Publicar del armador. No uses tu teléfono, tu documento ni una fecha. Si lo cambiás, todos los dispositivos lo tienen que poner de nuevo.</p>
+  </form>
   <h2>Últimas resueltas</h2><div id="hist" class="caja hist"></div>
 </div>
 </main>
@@ -120,13 +128,22 @@ async function cargar(){
   $('pend').replaceChildren(...(p.length?p.map(tarjeta):[el('div',{className:'caja',textContent:'No hay nada esperando. Agregá una publicación acá abajo.'})]));
   $('hist').replaceChildren(...(h.length?h.map(x=>el('p',{textContent:`${x.estado==='publicada'?'✅ Publicada':'🚫 Descartada'}: ${x.titulo}`})):[el('p',{textContent:'Todavía no hay.'})]));
 }
+async function verCodigo(){
+  const r=await sb.rpc('codigo_estado'),d=r.data||{},n=d.dispositivos;
+  $('codEst').textContent=r.error||!d.ok?'No pude revisar el código. Probá recargar la página.':d.puesto?`Tu código está puesto. ${n?`Dispositivos recordados: ${n}.`:'Todavía no hay dispositivos recordados.'}`:'Todavía no pusiste un código: hasta que lo hagas, el armador no puede publicar.';
+}
+$('fCod').onsubmit=async(e)=>{e.preventDefault();const a=$('cod1').value,b=e.submitter||e.target.querySelector('button');
+  if(a!==$('cod2').value)return decir('Los dos códigos no coinciden. Escribilos de nuevo.');
+  b.disabled=true;const r=await sb.rpc('codigo_definir',{p_codigo:a}),d=r.data||{};b.disabled=false;
+  if(r.error||!d.ok)return decir('No se guardó: '+(d.error||'probá de nuevo en un rato')+'.');
+  e.target.reset();decir('Código guardado. Ya lo podés usar en el armador.');verCodigo()};
 async function entrar(){
   const {data}=await sb.auth.getSession(),s=!!data.session;$('login').hidden=s;$('panel').hidden=!s;if(!s)return;
   const e=await api({accion:'estado'});
   if(!e.ok){$('panel').hidden=true;$('login').hidden=false;await sb.auth.signOut();return decir(e.error||'No pude entrar')}
   real=!!e.real;$('modo').className='caja '+(real?'real':'modo');
   $('modo').textContent=(real?'PUBLICACIÓN REAL: al aprobar, sale en tus redes. ':'MODO PRUEBA: no se publica nada real. ')+(e.conectado?`Conectado a ${e.pagina} y @${e.instagram}.`:'Redes sin conectar: '+e.detalle+'.');
-  await cargar();
+  await cargar();verCodigo();if(location.hash==='#codigo')$('codigo').scrollIntoView();
 }
 $('login').onsubmit=async(e)=>{e.preventDefault();decir('');const r=await sb.auth.signInWithPassword({email:$('mail').value.trim(),password:$('clave').value});$('clave').value='';if(r.error)return decir('No pude entrar: '+r.error.message);entrar()};
 entrar();

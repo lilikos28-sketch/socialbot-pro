@@ -56,15 +56,27 @@ export default async function handler(req, res) {
     if (req.method === 'OPTIONS') return res.status(204).end();
   }
   if (req.method !== 'POST') return salir(405, { error: 'Método no permitido' });
-  const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const b = req.body || {};
+  // Dos formas de entrar: el panel, con la cuenta de la administradora; el armador, con un dispositivo que ya puso el código de 8 números.
+  // El código, el bloqueo por intentos y la llave de cada dispositivo se verifican en la base (supabase/codigo_publicar.sql).
+  const autoriza = String(req.headers.authorization || '');
+  const llave = (/^Dispositivo ([0-9a-f]{64})$/.exec(autoriza) || [])[1];
+  const bearer = llave || desdeArmador || b.accion === 'entrar' ? SUPABASE_KEY : autoriza.replace(/^Bearer\s+/i, '');
   if (!bearer) return salir(401, { error: 'Iniciá sesión' });
 
   const sb = (path, init = {}) => fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${bearer}`, 'content-type': 'application/json', ...(init.headers || {}) } });
-  const adm = await sb('rpc/es_admin_redes', { method: 'POST', body: '{}' });
-  if (!adm.ok || (await adm.json().catch(() => false)) !== true) return salir(403, { error: 'Solo la administradora' });
+  const rpc = async (nombre, datos = {}) => {
+    const r = await sb(`rpc/${nombre}`, { method: 'POST', body: JSON.stringify(datos) });
+    if (!r.ok) throw new Error('La base no respondió bien');
+    return r.json();
+  };
+  try {
+    if (b.accion === 'entrar') return salir(200, await rpc('codigo_entrar', { p_codigo: String(b.codigo || '') }));
+    if (llave || desdeArmador) { if (!llave || (await rpc('dispositivo_valido', { p_llave: llave })) !== true) return salir(401, { error: 'Poné tu código', codigo: true }); }
+    else if ((await rpc('es_admin_redes').catch(() => false)) !== true) return salir(403, { error: 'Solo la administradora' });
+  } catch (_) { return salir(503, { error: 'No pude verificar el código. Probá de nuevo en un rato' }); }
 
   const token = process.env.OO_META_TOKEN, pageId = process.env.OO_FB_PAGE_ID;
-  const b = req.body || {};
   const real = process.env.OO_PUBLICAR_REAL === 'si' && !(desdeArmador && ARMADOR_EN_PRUEBA) && b.prueba !== true;
   const bufferKey = process.env.OO_BUFFER_KEY;
   const claves = !!bufferKey || !!(token && pageId);
@@ -79,22 +91,38 @@ export default async function handler(req, res) {
     catch (e) { return salir(200, { ok: true, real, conectado: false, detalle: e.message }); }
   }
 
+  if (llave && b.accion === 'anotar') {
+    try { return salir(200, await rpc('dispositivo_anotar', { p_llave: llave, p_titulo: String(b.titulo || ''), p_imagen: FOTOS + String(b.ruta || ''), p_fb: String(b.texto_fb || ''), p_ig: String(b.texto_ig || '') })); }
+    catch (e) { return salir(502, { error: e.message }); }
+  }
+
   const id = String(b.id || '');
   if (!/^[0-9a-f-]{36}$/i.test(id)) return salir(400, { error: 'Id inválido' });
 
-  const cambiar = async (filtro, cambios) => {
+  // desde: estados en los que tiene que estar la pieza para poder cambiarla (null = cualquiera).
+  const cambiar = async (desde, cambios) => {
+    if (llave) return rpc('dispositivo_cambiar', { p_llave: llave, p_id: id, p_desde: desde, p_cambios: cambios });
+    const filtro = desde ? `&estado=in.(${desde.join()})` : '';
     const r = await sb(`cola_ofertasonline?id=eq.${id}${filtro}`, { method: 'PATCH', headers: { prefer: 'return=representation' }, body: JSON.stringify({ ...cambios, updated_at: new Date().toISOString() }) });
     if (!r.ok) throw new Error('No se pudo guardar en la cola');
     return r.json();
   };
 
+  if (llave && (b.accion === 'consultar' || b.accion === 'descartar')) {
+    try {
+      const [f] = b.accion === 'consultar' ? await cambiar(null, {}) : await cambiar(['pendiente', 'error'], { estado: 'descartada' });
+      return salir(200, f ? { ok: true, estado: f.estado, detalle: f.detalle } : { error: 'No encontré la pieza' });
+    } catch (e) { return salir(502, { error: e.message }); }
+  }
+  if (b.accion) return salir(400, { error: 'Pedido desconocido' });
+
   let fila;
   // Se reserva la fila en un solo paso: con doble toque, el segundo pedido no encuentra nada.
-  try { [fila] = await cambiar('&estado=in.(pendiente,error)', { estado: 'publicando', detalle: null }); }
+  try { [fila] = await cambiar(['pendiente', 'error'], { estado: 'publicando', detalle: null }); }
   catch (e) { return salir(502, { error: e.message }); }
   if (!fila) return salir(409, { error: 'Esta pieza no está esperando aprobación' });
 
-  const devolver = async (s, estado, detalle) => { await cambiar('', { estado, detalle }).catch(() => {}); return salir(s, { error: detalle }); };
+  const devolver = async (s, estado, detalle) => { await cambiar(null, { estado, detalle }).catch(() => {}); return salir(s, { error: detalle }); };
   if (!String(fila.imagen_url).startsWith(FOTOS)) return devolver(400, 'error', 'La imagen no es válida');
   // Lo que viene del armador trae en la ruta el formato y las redes elegidas; lo del panel es publicación en las dos.
   const [, tipo = 'post', cuales = 'fi'] = /^armador\/(post|historia)-(fi|f|i)\//.exec(fila.imagen_url.slice(FOTOS.length)) || [];
@@ -105,7 +133,7 @@ export default async function handler(req, res) {
     if (!claves) detalle += 'Todavía falta la clave de Buffer.';
     else try { const c = await revisar(); if (bufferKey) { await subirImagen(bufferKey, c.org, fila.imagen_url); detalle += 'Buffer recibió bien la imagen. '; } detalle += `Saldría como ${tipo === 'historia' ? 'historia' : 'publicación'} en ${[vaFb && c.pagina, vaIg && '@' + c.igUser].filter(Boolean).join(' y ')}.`; }
     catch (e) { return devolver(502, 'error', 'PRUEBA con problema: ' + e.message); }
-    try { await cambiar('', { estado: 'pendiente', detalle }); } catch (e) { return salir(502, { error: e.message }); }
+    try { await cambiar(null, { estado: 'pendiente', detalle }); } catch (e) { return salir(502, { error: e.message }); }
     return salir(200, { ok: true, prueba: true, detalle });
   }
 
@@ -124,7 +152,7 @@ export default async function handler(req, res) {
       const nombre = red === 'facebook' ? 'Facebook' : 'Instagram';
       try {
         const nuevo = await crear(bufferKey, canal.id, red, texto, imagen, tipo);
-        await cambiar('', { [campo]: nuevo }).catch(() => {});
+        await cambiar(null, { [campo]: nuevo }).catch(() => {});
         const r = await resultado(bufferKey, nuevo);
         if (r.estado === 'sent') return nuevo;
         if (r.estado === 'error') { errores.push(`${nombre}: ${r.detalle}`); return null; }
@@ -148,7 +176,7 @@ export default async function handler(req, res) {
     try {
       const r = await graph('POST', `${pageId}/photos`, { url: fila.imagen_url, caption: fila.texto_fb, published: 'true' }, c.pageToken);
       fb = r.post_id || r.id;
-      await cambiar('', { fb_post_id: fb }).catch(() => {}); // se anota enseguida para no repetirlo
+      await cambiar(null, { fb_post_id: fb }).catch(() => {}); // se anota enseguida para no repetirlo
     } catch (e) { errores.push('Facebook: ' + e.message); dudoso = dudoso || !!e.dudoso; }
   }
   if (!bufferKey && vaIg && !ig) {
@@ -170,6 +198,6 @@ export default async function handler(req, res) {
   const ok = (!vaFb || !!fb) && (!vaIg || !!ig) && !dudoso;
   const estado = ok ? 'publicada' : dudoso ? 'revisar' : 'error';
   let guardado = true;
-  try { await cambiar('', { estado, fb_post_id: fb || null, ig_media_id: ig || null, detalle: errores.join(' | ') || null }); } catch (_) { guardado = false; }
+  try { await cambiar(null, { estado, fb_post_id: fb || null, ig_media_id: ig || null, detalle: errores.join(' | ') || null }); } catch (_) { guardado = false; }
   return salir(ok ? 200 : 502, { ok, estado, facebook: !!fb, instagram: !!ig, guardado, error: errores.join(' · ') || undefined });
 }
